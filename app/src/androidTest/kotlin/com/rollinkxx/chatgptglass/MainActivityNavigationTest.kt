@@ -34,3 +34,20 @@ class MainActivityNavigationTest {
         }
     }
 }
+
+    @Test
+    fun screenCaptureProtectionIsOptInAndCanBeDisabled() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val secureFlag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                assertEquals(0, activity.window.attributes.flags and secureFlag)
+
+                activity.setScreenCaptureProtectionForTesting(true)
+                assertEquals(secureFlag, activity.window.attributes.flags and secureFlag)
+
+                activity.setScreenCaptureProtectionForTesting(false)
+                assertEquals(0, activity.window.attributes.flags and secureFlag)
+            }
+        }
+    }
+}
