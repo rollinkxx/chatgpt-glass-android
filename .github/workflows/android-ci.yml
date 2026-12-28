@@ -1,5 +1,7 @@
 name: Android CI
 
+# Runs on the implementation branch until the initial project CI is verified.
+
 on:
   push:
     branches:
