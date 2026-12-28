@@ -53,7 +53,7 @@ Build an optimized unsigned release candidate and retain its R8 mapping file:
 
 The optimized APK is written to `app/build/outputs/apk/release/app-release-unsigned.apk` when release signing secrets are not configured. The matching R8 mapping file is written to `app/build/outputs/mapping/release/mapping.txt`.
 
-For signed publishing, configure the four Actions Secrets described in [release signing](docs/release-signing.md), then push a verified `v*` tag. The tag-only workflow verifies the APK signature before creating a GitHub Release.
+For signed publishing, configure the four Actions Secrets described in [release signing](docs/release-signing.md), then either push a verified `v*` tag or merge the approved release PR with a commit title starting `[release] vMAJOR.MINOR.PATCH`. Ordinary merges do not publish. The release workflow verifies the certificate fingerprint and packaged SDK metadata before creating a GitHub Release.
 
 ## Build locally
 
@@ -88,7 +88,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Continuous integration
 
-Pull requests, pushes to the active feature branches, and manual workflow dispatch use the reusable workflow from [android-testing-infrastructure](https://github.com/rollinkxx/android-testing-infrastructure).
+Pull requests targeting `main`, pushes to `main`, and manual workflow dispatch use the reusable workflow from [android-testing-infrastructure](https://github.com/rollinkxx/android-testing-infrastructure).
 
 The workflow is pinned to the full infrastructure commit SHA:
 
