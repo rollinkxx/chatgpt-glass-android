@@ -1,0 +1,36 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - feat/android-webview-shell
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build and verify Android app
+    permissions:
+      contents: read
+      checks: write
+    uses: rollinkxx/android-testing-infrastructure/.github/workflows/android-test.yml@54bb39206a6302fbcbef5853c4ae7b0f1c819b4d
+    with:
+      java-version: "21"
+      api-level: 35
+      target: google_apis
+      arch: x86_64
+      build-tasks: ":app:assembleDebug"
+      unit-test-tasks: ":app:testDebugUnitTest"
+      lint-tasks: ":app:lintDebug"
+      instrumented-tasks: ":app:connectedDebugAndroidTest"
+      app-package: com.rollinkxx.chatgptglass
+      launch-activity: ".MainActivity"
+      skip-missing-tasks: false
+      run-unit-tests: true
+      run-lint: true
+      run-instrumented: false
+      apk-path: app/build/outputs/apk/debug/app-debug.apk
+      artifact-prefix: chatgpt-glass
