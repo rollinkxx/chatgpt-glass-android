@@ -54,18 +54,18 @@
 **Files:**
 - Create: `app/src/main/kotlin/com/rollinkxx/chatgptglass/status/GitHubStatusClient.kt`
 - Create: `app/src/main/kotlin/com/rollinkxx/chatgptglass/status/GitHubStatusModels.kt`
-- Create: `app/src/test/kotlin/com/rollinkxx/chatgptglass/status/GitHubStatusParserTest.kt`
+- Create: `app/src/androidTest/kotlin/com/rollinkxx/chatgptglass/status/GitHubStatusParserTest.kt`
 - Modify: `app/src/main/AndroidManifest.xml` only if the existing INTERNET permission is not retained.
 
 **Interfaces:**
-- `GitHubStatusClient.fetchStatus(): GitHubStatusSnapshot` performs bounded background retrieval for recent workflow runs and releases.
+- `GitHubStatusClient.fetchStatus(): GitHubStatusSnapshot` performs bounded retrieval for recent workflow runs and releases; `StatusRepository` invokes it only on its dedicated I/O executor.
 - `GitHubStatusSnapshot` contains workflow runs, latest release, fetch timestamp, and per-source result/error state.
 - Parser functions accept JSON text and return typed results without depending on Android Views.
 
 - [ ] **Step 1: Write parser tests** for a successful run, queued/in-progress run, failed run, empty list, missing fields, malformed JSON, missing release assets, and timestamp parsing.
-- [ ] **Step 2: Run `:app:testDebugUnitTest --tests '*GitHubStatusParserTest'`** and confirm the new tests fail for missing parser behavior.
+- [ ] **Step 2: Run `:app:connectedDebugAndroidTest`** and confirm the new parser assertions fail before implementation; use Android's real `org.json` runtime instead of local JVM stubs.
 - [ ] **Step 3: Implement a read-only client** for the public repository's GitHub Actions runs and Releases endpoints; cap response size/timeouts and never attach credentials.
-- [ ] **Step 4: Run parser and client tests**; ensure a failure for one endpoint does not erase a successful result from the other endpoint.
+- [ ] **Step 4: Run the parser instrumentation tests**; ensure a failure for one endpoint does not erase a successful result from the other endpoint.
 
 ### Task 3: Cache snapshots and render Activity Center states
 
@@ -97,11 +97,11 @@
 - Test: `app/src/test/kotlin/com/rollinkxx/chatgptglass/status/DiagnosticsSnapshotTest.kt`
 
 **Interfaces:**
-- `DiagnosticsSnapshot.create(context, webState): DiagnosticsSnapshot` contains only app version, Android version/API, WebView package/version when available, and coarse connection state.
+- `DiagnosticsSnapshot.create(context, webState: ChatConnectionState): DiagnosticsSnapshot` contains only app version, Android version/API, WebView package/version when available, and coarse connection state. Define `ChatConnectionState` as a closed enum in the same file.
 - `DiagnosticsSnapshot.toShareText(): String` emits a copyable report without page URL, account identity, cookies, headers, prompt, or response content.
 
 - [ ] **Step 1: Write diagnostics privacy tests** asserting prohibited fields and URL-like session values are absent.
-- [ ] **Step 2: Run the focused unit test** and confirm failure before implementation.
+- [ ] **Step 2: Run `:app:testDebugUnitTest --tests '*DiagnosticsSnapshotTest'`** and confirm failure before implementation.
 - [ ] **Step 3: Implement the allowlisted diagnostics snapshot** and copy-to-clipboard action.
 - [ ] **Step 4: Verify About/version/licence content is reachable from Settings** and diagnostics are copyable.
 
