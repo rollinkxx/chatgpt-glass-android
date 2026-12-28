@@ -7,12 +7,22 @@ val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSW
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 
-val releaseSigningConfigured = listOf(
+val releaseSigningValues = listOf(
     releaseStoreFile,
     releaseStorePassword,
     releaseKeyAlias,
     releaseKeyPassword
-).all { !it.isNullOrBlank() }
+)
+val configuredSigningValueCount = releaseSigningValues.count { !it.isNullOrBlank() }
+require(configuredSigningValueCount == 0 || configuredSigningValueCount == releaseSigningValues.size) {
+    "Release signing must be configured with all four signing environment variables, or none."
+}
+val releaseSigningConfigured = configuredSigningValueCount == releaseSigningValues.size
+if (releaseSigningConfigured) {
+    require(java.io.File(requireNotNull(releaseStoreFile)).isFile) {
+        "ANDROID_KEYSTORE_FILE must point to an existing keystore file."
+    }
+}
 
 val configuredVersionCode = providers.environmentVariable("ANDROID_VERSION_CODE")
     .orNull
