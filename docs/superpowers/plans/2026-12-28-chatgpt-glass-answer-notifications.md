@@ -56,7 +56,7 @@
 
 **Interfaces:**
 - `GenerationEvent` is a sealed type for `Started(generationId: String)` and `Finished(generationId: String)`.
-- `GenerationStateDetector.onEvent(event: GenerationEvent): CompletionDecision` accepts only a matching started → finished transition and returns a completion once.
+- `GenerationStateDetector.onEvent(event: GenerationEvent): String?` accepts only a matching started → finished transition and returns that generation ID once; all ignored or duplicate events return `null`.
 - `GenerationStateDetector.reset()` clears transient state on navigation, reload, renderer recovery, or invalid monitor state.
 
 - [ ] **Step 1: Write failing tests** for valid completion, completion without start, mismatched IDs, duplicate finish, repeated start, reset during generation, reload, and bounded identifier validation.
@@ -69,20 +69,19 @@
 **Files:**
 - Create: `app/src/main/kotlin/com/rollinkxx/chatgptglass/notifications/ChatCompletionMonitor.kt`
 - Create: `app/src/main/assets/chat_completion_monitor.js`
-- Modify: `app/src/main/kotlin/com/rollinkxx/chatgptglass/web/ChatWebViewFactory.kt`
-- Modify: `app/src/main/kotlin/com/rollinkxx/chatgptglass/web/ChatWebViewCallbacks.kt`
-- Test: JavaScript structural fixture tests and Android instrumentation tests for bridge-origin/main-frame validation.
+- Modify: `app/src/main/kotlin/com/rollinkxx/chatgptglass/MainActivity.kt`
+- Test: `app/src/androidTest/kotlin/com/rollinkxx/chatgptglass/notifications/ChatCompletionMonitorTest.kt` using a WebView and sanitized DOM fixtures.
 
 **Interfaces:**
-- `ChatCompletionMonitor.install(webView)` installs the monitor only after the DOM contract from Task 1 is validated.
-- `ChatCompletionMonitor.Listener.onGenerationEvent(event: GenerationEvent)` emits only parsed event types and bounded opaque IDs.
+- `ChatCompletionMonitor.attach(webView: WebView, onEvent: (GenerationEvent) -> Unit): Boolean` registers one origin-restricted WebMessageListener before the first navigation and returns false when unsupported.
+- `ChatCompletionMonitor.installObserver(webView: WebView)` injects the approved MutationObserver after the main-frame page finishes loading.
 - WebMessageListener is registered for exact `https://chatgpt.com`; subframes and malformed payloads are ignored.
 - If `WEB_MESSAGE_LISTENER` is unsupported, monitor installation fails closed and exposes an unavailable state; no insecure bridge fallback.
 
 - [ ] **Step 1: Write bridge validation tests** for trusted main frame, wrong origin, subframe, malformed JSON, unknown event, and oversized ID.
 - [ ] **Step 2: Run focused tests** and confirm bridge validation rejects invalid input.
 - [ ] **Step 3: Implement the MutationObserver** from the approved DOM contract; it sends event names and opaque IDs only, never text.
-- [ ] **Step 4: Install the restricted AndroidX WebMessageListener** after page load and reinstall safely after SPA navigation/reload without duplicate observers.
+- [ ] **Step 4: Register WebMessageListener before the first navigation, then inject the observer after each main-frame page finish; make injection idempotent across SPA updates/reloads.**
 - [ ] **Step 5: Run all bridge/fixture tests** and WebView instrumentation tests, including unsupported-feature behavior.
 
 ### Task 4: Add notification preference, permission, channel, and coordinator
@@ -96,7 +95,7 @@
 - Test: coordinator unit tests and permission/channel instrumentation tests.
 
 **Interfaces:**
-- `AnswerNotificationCoordinator.onGenerationEvent(event, appVisible, notificationsEnabled, permissionGranted)` calls the notifier only for one confirmed completion while not visible and when both preference and permission allow it.
+- `AnswerNotificationCoordinator.onConfirmedCompletion(generationId: String, appVisible: Boolean, notificationsEnabled: Boolean, permissionGranted: Boolean)` calls the notifier only once for a validated completion while not visible and when both preference and permission allow it. `MainActivity` calls it only when `GenerationStateDetector.onEvent(Finished)` returns a non-null ID.
 - `AnswerNotifier.showCompletionNotification()` posts channel `answer_completion` with generic title/body and a PendingIntent that returns to Chat.
 - Preference `answerNotificationsEnabled` defaults to enabled; Android permission denial or channel disablement is reported in Settings without disabling Chat.
 
@@ -120,8 +119,8 @@
 
 - [ ] **Step 1: Write instrumentation tests** for lifecycle visibility, Chat → Settings → Chat, WebView reload, renderer recovery, permission-denied state, and preference persistence.
 - [ ] **Step 2: Run the focused tests** and confirm the expected new assertions fail before integration.
-- [ ] **Step 3: Wire monitor events into the coordinator** and Activity lifecycle visibility; make the notification tap restore Chat without resetting the current conversation.
-- [ ] **Step 4: Add the notification setting and a route to Android app notification settings** when permission/channel is disabled.
+- [ ] **Step 3: Wire monitor events through `GenerationStateDetector` into the coordinator** and Activity lifecycle visibility; reset transient detector state on page navigation/reload/renderer recovery.
+- [ ] **Step 4: Add the notification setting and a route to Android app notification settings** when permission/channel is disabled; route notification taps to Chat without invoking the launcher path that opens a new conversation.
 - [ ] **Step 5: Run all notification, navigation, and Settings instrumentation tests.**
 
 ### Task 6: Real-device validation and full verification
