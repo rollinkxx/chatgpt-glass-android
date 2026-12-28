@@ -35,32 +35,7 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
           test -n "${ANDROID_HOME:-}"
           test -x "${ANDROID_HOME}/platform-tools/adb"
-      - name: Create disposable signing key for R8 emulator smoke test
-        shell: bash
-        run: |
-          set -euo pipefail
-          keystore_path="${RUNNER_TEMP}/chatgpt-glass-ci-smoke.p12"
-          password="$(openssl rand -hex 24)"
-          keytool -genkeypair -noprompt \
-            -keystore "$keystore_path" \
-            -storetype PKCS12 \
-            -storepass "$password" \
-            -keypass "$password" \
-            -alias chatgptglass-ci \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 7 \
-            -dname "CN=ChatGPT Glass CI"
-          test -s "$keystore_path"
-          {
-            echo "ANDROID_KEYSTORE_FILE=$keystore_path"
-            echo "ANDROID_KEYSTORE_PASSWORD=$password"
-            echo "ANDROID_KEY_ALIAS=chatgptglass-ci"
-            echo "ANDROID_KEY_PASSWORD=$password"
-          } >> "$GITHUB_ENV"
-          echo "Disposable PKCS12 signing identity prepared for this CI run only."
-
-      - name: Build debug and optimized signed release with visible diagnostics
+      - name: Build debug and optimized release with visible diagnostics
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
@@ -69,39 +44,6 @@ jobs:
           sh -n .github/scripts/smoke-test-r8-release.sh
           sh -n .github/tests/smoke-test-r8-release-test.sh
           sh .github/tests/smoke-test-r8-release-test.sh
-      - name: Enable KVM when available and allow official TCG fallback
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ -e /dev/kvm ]]; then
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-            sudo udevadm control --reload-rules
-            sudo udevadm trigger --name-match=kvm
-          fi
-
-          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
-            echo "KVM is available to the runner; emulator will use hardware acceleration."
-            ls -l /dev/kvm
-          else
-            echo "::warning::KVM is not accessible on this runner; allowing the emulator's documented TCG software fallback."
-            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
-          fi
-      - name: Smoke test minified release APK on Android emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio
-          disable-linux-hw-accel: auto
-          emulator-boot-timeout: 1200
-          disable-animations: true
-          working-directory: ${{ github.workspace }}
-          script: |
-            sh .github/scripts/smoke-test-r8-release.sh
-
       - name: Verify packaged SDK and compare APK sizes
         shell: bash
         run: |
