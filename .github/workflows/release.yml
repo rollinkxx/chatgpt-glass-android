@@ -25,7 +25,7 @@ jobs:
   signed-release:
     name: Build, verify, and publish signed APK
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       github.ref_type == 'tag' ||
       (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[release]'))
     runs-on: ubuntu-24.04
