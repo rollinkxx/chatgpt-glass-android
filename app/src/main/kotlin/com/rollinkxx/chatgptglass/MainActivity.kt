@@ -123,8 +123,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installKeyboardInsetsHandling() {
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            view.setPadding(0, bars.top, 0, bars.bottom)
             bottomNavigation.isVisible = !keyboardVisible
             insets
         }
@@ -155,6 +158,19 @@ class MainActivity : ComponentActivity() {
                 isEnabled = true
             }
         })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val launchedFromIcon = intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (launchedFromIcon && ::webViewForTesting.isInitialized) {
+            showDestination(NativeDestination.CHAT)
+            errorPanel.isVisible = false
+            webErrorState = WebErrorState.LOADING
+            webViewForTesting.loadUrl(ChatEntryPoint.NEW_CHAT_URL)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
