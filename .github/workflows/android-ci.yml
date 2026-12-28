@@ -1,6 +1,6 @@
 name: Android CI
 
-# Runs on the implementation branch until the initial project CI is verified.
+# Uses the diagnostic-safe reusable workflow revision while infrastructure PR #11 is reviewed.
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       checks: write
-    uses: rollinkxx/android-testing-infrastructure/.github/workflows/android-test.yml@54bb39206a6302fbcbef5853c4ae7b0f1c819b4d
+    uses: rollinkxx/android-testing-infrastructure/.github/workflows/android-test.yml@ac945bb92ca6d296569ba171503607da95809b52
     with:
       java-version: "21"
       api-level: 35
