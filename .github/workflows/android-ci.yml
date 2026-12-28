@@ -39,6 +39,11 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Test R8 emulator smoke-test helper
+        run: |
+          sh -n .github/scripts/smoke-test-r8-release.sh
+          sh -n .github/tests/smoke-test-r8-release-test.sh
+          sh .github/tests/smoke-test-r8-release-test.sh
       - name: Enable KVM when available and allow official TCG fallback
         shell: bash
         run: |
@@ -70,35 +75,7 @@ jobs:
           disable-animations: true
           working-directory: ${{ github.workspace }}
           script: |
-            # The action executes this script with /bin/sh, so keep it POSIX-compatible.
-            set -eu
-            release_dir="app/build/outputs/apk/release"
-            release_apk="$(find "$release_dir" -maxdepth 1 -type f -name '*.apk' -print | sort | head -n 1)"
-            if [ -z "$release_apk" ] || [ ! -s "$release_apk" ]; then
-              echo "::error::No release APK found under $release_dir."
-              find app/build/outputs -maxdepth 6 -type f \( -name '*.apk' -o -name 'output-metadata.json' \) -print 2>/dev/null || true
-              exit 1
-            fi
-            adb install -r "$release_apk"
-            adb logcat -c
-            adb shell monkey -p com.rollinkxx.chatgptglass 1
-            for attempt in $(seq 1 20); do
-              if adb shell pidof com.rollinkxx.chatgptglass >/dev/null 2>&1; then
-                break
-              fi
-              sleep 1
-            done
-            adb shell pidof com.rollinkxx.chatgptglass
-            sleep 8
-            adb shell pidof com.rollinkxx.chatgptglass
-            activity_state="$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)"
-            echo "$activity_state"
-            echo "$activity_state" | grep -F ".MainActivity"
-            if adb logcat -d -t 3000 | grep -E "FATAL EXCEPTION|Process: com\\.rollinkxx\\.chatgptglass"; then
-              echo "::error::The minified release app logged a fatal exception."
-              exit 1
-            fi
-            echo "Minified release APK installed, resumed, and remained running on API 35 emulator."
+            sh .github/scripts/smoke-test-r8-release.sh
 
       - name: Verify packaged SDK and compare APK sizes
         shell: bash
