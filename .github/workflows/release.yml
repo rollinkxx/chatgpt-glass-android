@@ -62,6 +62,17 @@ jobs:
           chmod 600 "$keystore_path"
           echo "ANDROID_KEYSTORE_FILE=$keystore_path" >> "$GITHUB_ENV"
 
+      - name: Require tag to point to a commit already merged into main
+        if: ${{ github.event_name == 'push' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || {
+            echo "::error::A public release tag must point to a commit already merged into main."
+            exit 1
+          }
+
       - name: Derive monotonic Android version from release tag
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version_tag || github.ref_name }}
