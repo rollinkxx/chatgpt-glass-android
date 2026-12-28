@@ -39,6 +39,8 @@ class MainActivityNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val secureFlag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                // Reset persisted state so this assertion is independent of other tests.
+                activity.setScreenCaptureProtectionForTesting(false)
                 assertEquals(0, activity.window.attributes.flags and secureFlag)
 
                 activity.setScreenCaptureProtectionForTesting(true)
