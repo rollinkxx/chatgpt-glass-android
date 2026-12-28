@@ -69,7 +69,8 @@ jobs:
           emulator-boot-timeout: 1200
           disable-animations: true
           script: |
-            set -euo pipefail
+            # The action executes this script with /bin/sh, so keep it POSIX-compatible.
+            set -eu
             release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)"
             test -s "$release_apk"
             adb install -r "$release_apk"
