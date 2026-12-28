@@ -19,7 +19,7 @@ require(configuredSigningValueCount == 0 || configuredSigningValueCount == relea
 }
 val releaseSigningConfigured = configuredSigningValueCount == releaseSigningValues.size
 if (releaseSigningConfigured) {
-    require(java.io.File(requireNotNull(releaseStoreFile)).isFile) {
+    require(file(requireNotNull(releaseStoreFile)).isFile) {
         "ANDROID_KEYSTORE_FILE must point to an existing keystore file."
     }
 }
