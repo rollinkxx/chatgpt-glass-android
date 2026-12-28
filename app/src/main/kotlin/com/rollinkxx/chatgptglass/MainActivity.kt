@@ -401,8 +401,12 @@ class MainActivity : ComponentActivity() {
         }
 
         try {
-            manager.enqueue(request)
-            showToast(R.string.download_started)
+            val downloadId = manager.enqueue(request)
+            if (downloadId >= 0L) {
+                showToast(R.string.download_started)
+            } else {
+                showToast(R.string.download_unavailable)
+            }
         } catch (_: SecurityException) {
             showToast(R.string.download_permission_required)
         } catch (_: IllegalArgumentException) {
