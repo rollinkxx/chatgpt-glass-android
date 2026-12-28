@@ -1,27 +1,42 @@
 package com.rollinkxx.chatgptglass
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import com.rollinkxx.chatgptglass.ui.NativeDestination
 import com.rollinkxx.chatgptglass.web.ChatEntryPoint
 import com.rollinkxx.chatgptglass.web.ChatWebViewCallbacks
 import com.rollinkxx.chatgptglass.web.ChatWebViewFactory
+import com.rollinkxx.chatgptglass.web.FileUploadCoordinator
 import com.rollinkxx.chatgptglass.web.NavigationDecision
 import com.rollinkxx.chatgptglass.web.WebErrorState
 import com.rollinkxx.chatgptglass.web.WebNavigationPolicy
+import com.rollinkxx.chatgptglass.web.WebPermissionPolicy
 
 class MainActivity : ComponentActivity() {
     private lateinit var contentHost: FrameLayout
@@ -31,6 +46,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var errorPanel: View
     private lateinit var bottomNavigation: View
+    private lateinit var rootContainer: View
+    private lateinit var filePickerLauncher: ActivityResultLauncher<Intent>
+    private lateinit var microphonePermissionLauncher: ActivityResultLauncher<String>
 
     internal lateinit var webViewForTesting: WebView
         private set
@@ -38,12 +56,17 @@ class MainActivity : ComponentActivity() {
     internal var currentDestinationForTesting: NativeDestination = NativeDestination.CHAT
         private set
 
+    private val fileUploadCoordinator = FileUploadCoordinator<Array<Uri>>()
+    private var pendingPermissionRequest: PermissionRequest? = null
+    private var keyboardVisible = false
     private var webErrorState = WebErrorState.READY
+
     private val cyan by lazy { ContextCompat.getColor(this, R.color.cyan) }
     private val muted by lazy { ContextCompat.getColor(this, R.color.text_muted) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        registerActivityResultLaunchers()
         setContentView(R.layout.activity_main)
 
         window.statusBarColor = ContextCompat.getColor(this, R.color.obsidian)
@@ -56,6 +79,10 @@ class MainActivity : ComponentActivity() {
         progressBar = findViewById(R.id.chat_progress)
         errorPanel = findViewById(R.id.error_panel)
         bottomNavigation = findViewById(R.id.bottom_navigation)
+        rootContainer = findViewById(R.id.root_container)
+
+        installKeyboardInsetsHandling()
+        installBackHandling()
 
         webViewForTesting = createChatWebView()
         attachWebView(webViewForTesting)
@@ -77,6 +104,57 @@ class MainActivity : ComponentActivity() {
         }
 
         showDestination(restoredDestination)
+        ViewCompat.requestApplyInsets(rootContainer)
+    }
+
+    private fun registerActivityResultLaunchers() {
+        filePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val selectedUris = if (result.resultCode == RESULT_OK && result.data != null) {
+                WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            } else {
+                null
+            }
+            fileUploadCoordinator.complete(selectedUris)
+        }
+
+        microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            finishMicrophonePermissionRequest(granted)
+        }
+    }
+
+    private fun installKeyboardInsetsHandling() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+            keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            bottomNavigation.isVisible = !keyboardVisible
+            insets
+        }
+    }
+
+    private fun installBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (keyboardVisible) {
+                    WindowInsetsControllerCompat(window, rootContainer)
+                        .hide(WindowInsetsCompat.Type.ime())
+                    return
+                }
+
+                if (currentDestinationForTesting != NativeDestination.CHAT) {
+                    showDestination(NativeDestination.CHAT)
+                    return
+                }
+
+                if (webViewForTesting.canGoBack()) {
+                    webViewForTesting.goBack()
+                    return
+                }
+
+                // Hand the root-level Back action to Android's normal Activity behavior.
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -86,13 +164,25 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        webViewForTesting.onPause()
+        if (::webViewForTesting.isInitialized) webViewForTesting.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         if (::webViewForTesting.isInitialized) webViewForTesting.onResume()
+    }
+
+    override fun onDestroy() {
+        pendingPermissionRequest?.deny()
+        pendingPermissionRequest = null
+        fileUploadCoordinator.cancel()
+        if (::webViewForTesting.isInitialized) {
+            (webViewForTesting.parent as? ViewGroup)?.removeView(webViewForTesting)
+            webViewForTesting.stopLoading()
+            webViewForTesting.destroy()
+        }
+        super.onDestroy()
     }
 
     internal fun showDestinationForTesting(destination: NativeDestination) {
@@ -138,8 +228,19 @@ class MainActivity : ComponentActivity() {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (_: ActivityNotFoundException) {
-                    showWebError(WebErrorState.NETWORK_ERROR)
+                    Toast.makeText(this@MainActivity, "Tidak ada aplikasi untuk membuka tautan ini.", Toast.LENGTH_SHORT).show()
                 }
+            }
+
+            override fun onShowFileChooser(
+                callback: ValueCallback<Array<Uri>>,
+                params: WebChromeClient.FileChooserParams
+            ): Boolean {
+                return openFileChooser(callback, params)
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                requestWebPermission(request)
             }
 
             override fun onRendererGone(view: WebView): Boolean {
@@ -147,6 +248,72 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         })
+    }
+
+    private fun openFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams
+    ): Boolean {
+        fileUploadCoordinator.begin { selectedUris -> callback.onReceiveValue(selectedUris) }
+        return try {
+            filePickerLauncher.launch(params.createIntent())
+            true
+        } catch (_: Exception) {
+            fileUploadCoordinator.cancel()
+            false
+        }
+    }
+
+    private fun requestWebPermission(request: PermissionRequest) {
+        val origin = request.origin?.toString()
+        val resources = request.resources?.toList().orEmpty()
+        if (
+            currentDestinationForTesting != NativeDestination.CHAT ||
+            !WebPermissionPolicy.allowsAudioCapture(origin, resources) ||
+            !isCurrentTrustedOrigin(request)
+        ) {
+            request.deny()
+            return
+        }
+
+        pendingPermissionRequest?.deny()
+        pendingPermissionRequest = request
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            finishMicrophonePermissionRequest(granted = true)
+        } else {
+            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun finishMicrophonePermissionRequest(granted: Boolean) {
+        val request = pendingPermissionRequest
+        pendingPermissionRequest = null
+        if (
+            granted &&
+            request != null &&
+            currentDestinationForTesting == NativeDestination.CHAT &&
+            isCurrentTrustedOrigin(request) &&
+            WebPermissionPolicy.allowsAudioCapture(
+                request.origin?.toString(),
+                request.resources?.toList().orEmpty()
+            )
+        ) {
+            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        } else {
+            request?.deny()
+        }
+    }
+
+    private fun isCurrentTrustedOrigin(request: PermissionRequest): Boolean {
+        val origin = request.origin ?: return false
+        val pageUri = runCatching { Uri.parse(webViewForTesting.url ?: return false) }.getOrNull()
+            ?: return false
+        return "https".equals(origin.scheme, ignoreCase = true) &&
+            "https".equals(pageUri.scheme, ignoreCase = true) &&
+            origin.host.equals(pageUri.host, ignoreCase = true)
     }
 
     private fun attachWebView(view: WebView) {
@@ -172,8 +339,6 @@ class MainActivity : ComponentActivity() {
 
     private fun showWebError(state: WebErrorState) {
         webErrorState = state
-        if (currentDestinationForTesting != NativeDestination.CHAT) return
-
         val title = findViewById<TextView>(R.id.error_title)
         val message = findViewById<TextView>(R.id.error_message)
         when (state) {
@@ -187,8 +352,10 @@ class MainActivity : ComponentActivity() {
             }
             else -> return
         }
-        progressBar.isVisible = false
-        errorPanel.isVisible = true
+        if (currentDestinationForTesting == NativeDestination.CHAT) {
+            progressBar.isVisible = false
+            errorPanel.isVisible = true
+        }
     }
 
     private fun retryChat() {
@@ -208,12 +375,14 @@ class MainActivity : ComponentActivity() {
         webViewForTesting.visibility = if (isChat) View.VISIBLE else View.GONE
         secondaryHost.visibility = if (isChat) View.GONE else View.VISIBLE
         refreshButton.visibility = if (isChat) View.VISIBLE else View.GONE
-        progressBar.visibility = if (isChat && webErrorState == WebErrorState.LOADING) View.VISIBLE else View.GONE
-        errorPanel.visibility = if (isChat && webErrorState.canRetry) View.VISIBLE else View.GONE
+        progressBar.isVisible = isChat && webErrorState == WebErrorState.LOADING
+        errorPanel.isVisible = isChat && webErrorState.canRetry
 
         if (isChat) {
+            webViewForTesting.onResume()
             topTitle.text = getString(R.string.app_name)
         } else {
+            webViewForTesting.onPause()
             secondaryHost.removeAllViews()
             secondaryHost.addView(
                 createSecondaryScreen(destination),

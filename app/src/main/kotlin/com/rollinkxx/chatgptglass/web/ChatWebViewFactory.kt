@@ -1,7 +1,11 @@
 package com.rollinkxx.chatgptglass.web
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
@@ -13,6 +17,11 @@ internal interface ChatWebViewCallbacks {
     fun onMainFrameNetworkError()
     fun onSslError()
     fun openExternalUrl(url: String)
+    fun onShowFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams
+    ): Boolean
+    fun onPermissionRequest(request: PermissionRequest)
     fun onRendererGone(view: WebView): Boolean
 }
 
