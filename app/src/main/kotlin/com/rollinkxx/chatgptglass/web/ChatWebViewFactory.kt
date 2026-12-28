@@ -1,5 +1,6 @@
 package com.rollinkxx.chatgptglass.web
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -26,6 +27,10 @@ internal interface ChatWebViewCallbacks {
 }
 
 internal object ChatWebViewFactory {
+    // JavaScript is required by ChatGPT's SPA. WebNavigationPolicy restricts all main-frame navigation
+    // to HTTPS first-party hosts, and no JavaScript-to-native bridge is exposed.
+    @SuppressLint("SetJavaScriptEnabled")
+    @Suppress("DEPRECATION")
     fun create(context: Context, callbacks: ChatWebViewCallbacks): WebView {
         return WebView(context).apply {
             settings.apply {
