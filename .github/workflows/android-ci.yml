@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/android-webview-shell
+      - feat/roadmap-r8-download-settings
   pull_request:
   workflow_dispatch:
 
@@ -28,10 +29,19 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
           test -n "${ANDROID_HOME:-}"
           test -x "${ANDROID_HOME}/platform-tools/adb"
-      - name: Run assembleDebug with unfiltered diagnostics
+      - name: Build debug and optimized release with visible diagnostics
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Upload optimized release candidate and R8 mapping
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chatgpt-glass-r8-release-candidate
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
 
   android:
     name: Build and verify Android app
