@@ -101,7 +101,19 @@ jobs:
           test -s "$apk_path"
           apksigner_path="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$apksigner_path"
-          "$apksigner_path" verify --verbose --print-certs "$apk_path" | tee release-signature-verification.txt
+          verification_output="$("$apksigner_path" verify --verbose --print-certs "$apk_path" 2>&1)"
+          printf '%s\\n' "$verification_output" | tee release-signature-verification.txt
+          expected_certificate_sha256="f70398307eb1f11d3a74b9da05381c708fa0328429d377696ac8045b8e2a86e6"
+          actual_certificate_sha256="$(printf '%s\\n' "$verification_output" \
+            | grep -i "certificate SHA-256 digest" \
+            | head -n 1 \
+            | sed 's/.*digest: *//' \
+            | tr -d ':[:space:]' \
+            | tr '[:upper:]' '[:lower:]')"
+          if [[ "$actual_certificate_sha256" != "$expected_certificate_sha256" ]]; then
+            echo "::error::The APK was signed with a certificate different from the pre-created ChatGPT Glass release identity."
+            exit 1
+          fi
           test -s "app/build/outputs/mapping/release/mapping.txt"
           sha256sum "$apk_path" "app/build/outputs/mapping/release/mapping.txt" > release-sha256.txt
 
