@@ -28,6 +28,7 @@ class AppPreferencesTest {
 
         assertTrue(preferences.hapticFeedbackEnabled)
         assertFalse(preferences.keepScreenOnEnabled)
+        assertFalse(preferences.screenCaptureProtectionEnabled)
     }
 
     @Test
@@ -35,9 +36,11 @@ class AppPreferencesTest {
         val preferences = AppPreferences(context)
         preferences.hapticFeedbackEnabled = false
         preferences.keepScreenOnEnabled = true
+        preferences.screenCaptureProtectionEnabled = true
 
         val restored = AppPreferences(context)
         assertFalse(restored.hapticFeedbackEnabled)
         assertTrue(restored.keepScreenOnEnabled)
+        assertTrue(restored.screenCaptureProtectionEnabled)
     }
 }
