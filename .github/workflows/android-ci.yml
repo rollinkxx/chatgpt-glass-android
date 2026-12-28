@@ -33,6 +33,31 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Smoke test minified release APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)"
+            test -s "$release_apk"
+            adb install -r "$release_apk"
+            adb logcat -c
+            adb shell monkey -p com.rollinkxx.chatgptglass 1
+            for attempt in $(seq 1 20); do
+              if adb shell pidof com.rollinkxx.chatgptglass >/dev/null 2>&1; then
+                break
+              fi
+              sleep 1
+            done
+            adb shell pidof com.rollinkxx.chatgptglass
+            sleep 8
+            adb shell pidof com.rollinkxx.chatgptglass
+            echo "Minified release APK installed and remained running on API 35 emulator."
+
       - name: Verify packaged SDK and compare APK sizes
         shell: bash
         run: |
