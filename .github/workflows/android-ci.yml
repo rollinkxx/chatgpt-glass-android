@@ -31,6 +31,6 @@ jobs:
       skip-missing-tasks: false
       run-unit-tests: true
       run-lint: true
-      run-instrumented: false
+      run-instrumented: true
       apk-path: app/build/outputs/apk/debug/app-debug.apk
       artifact-prefix: chatgpt-glass
