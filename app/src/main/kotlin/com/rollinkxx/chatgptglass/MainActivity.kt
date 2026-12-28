@@ -719,7 +719,6 @@ class MainActivity : ComponentActivity() {
                 ) { clearWebCacheOnly() }
             )
             column.addView(
-                column.addView(
                 createSettingsSwitch(
                     title = getString(R.string.setting_screen_privacy_title),
                     description = getString(R.string.setting_screen_privacy_description),
