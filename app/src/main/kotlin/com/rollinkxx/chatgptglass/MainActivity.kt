@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -384,7 +385,7 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val manager = getSystemService(DOWNLOAD_SERVICE) as? DownloadManager
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
         if (manager == null) {
             showToast(R.string.download_unavailable)
             return
@@ -395,7 +396,7 @@ class MainActivity : ComponentActivity() {
             setDescription(getString(R.string.download_description))
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, download.fileName)
-            download.mimeType?.let(::setMimeType)
+            download.mimeType?.let { setMimeType(it) }
             download.userAgent?.let { addRequestHeader("User-Agent", it) }
         }
 
@@ -774,6 +775,7 @@ class MainActivity : ComponentActivity() {
         pendingPermissionRequest = null
         CookieManager.getInstance().removeAllCookies {
             runOnUiThread {
+                if (isFinishing || isDestroyed || !::webViewForTesting.isInitialized) return@runOnUiThread
                 CookieManager.getInstance().flush()
                 WebStorage.getInstance().deleteAllData()
                 webViewForTesting.clearHistory()
