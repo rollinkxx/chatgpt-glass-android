@@ -49,7 +49,7 @@ if ! printf '%s\n' "$activity_state" | grep -F '.MainActivity' >/dev/null; then
     exit 1
 fi
 
-if adb logcat -d -t 3000 | grep -E 'FATAL EXCEPTION|Process: com\\.rollinkxx\\.chatgptglass'; then
+if adb logcat -d -t 3000 | grep -E 'FATAL EXCEPTION|Process: com\.rollinkxx\.chatgptglass'; then
     echo '::error::The minified release app logged a fatal exception.' >&2
     exit 1
 fi
