@@ -3,10 +3,15 @@ name: Android CI
 on:
   push:
     branches:
-      - feat/android-webview-shell
-      - feat/roadmap-r8-download-settings
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,6 +20,7 @@ jobs:
   diagnose-build:
     name: Diagnose Android Gradle build with visible logs
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -39,6 +45,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio
           disable-animations: true
           script: |
             set -euo pipefail
