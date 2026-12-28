@@ -66,7 +66,7 @@ jobs:
           import sys
 
           tag = os.environ["RELEASE_TAG"]
-          match = re.fullmatch(r"v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", tag)
+          match = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag)
           if not match:
               print("::error::Release tag must use strict semantic version vMAJOR.MINOR.PATCH.")
               sys.exit(1)
@@ -82,8 +82,8 @@ jobs:
               sys.exit(1)
 
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write(f"ANDROID_VERSION_CODE={version_code}\\n")
-              env_file.write(f"ANDROID_VERSION_NAME={major}.{minor}.{patch}\\n")
+              env_file.write(f"ANDROID_VERSION_CODE={version_code}\n")
+              env_file.write(f"ANDROID_VERSION_NAME={major}.{minor}.{patch}\n")
           print(f"Configured Android version {major}.{minor}.{patch} (versionCode {version_code}).")
           PY
 
