@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity() {
             true
         } catch (_: Exception) {
             fileUploadCoordinator.cancel()
-            false
+            true
         }
     }
 
