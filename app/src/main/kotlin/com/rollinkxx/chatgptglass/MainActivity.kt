@@ -348,9 +348,10 @@ class MainActivity : ComponentActivity() {
         if (failedView !== webViewForTesting) return
         contentHost.removeView(failedView)
         failedView.destroy()
+        val recoveryUrl = ChatEntryPoint.rendererRecoveryUrl(failedView.url)
         webViewForTesting = createChatWebView()
         attachWebView(webViewForTesting)
-        webViewForTesting.loadUrl(ChatEntryPoint.NEW_CHAT_URL)
+        webViewForTesting.loadUrl(recoveryUrl)
     }
 
     private fun showWebError(state: WebErrorState) {
