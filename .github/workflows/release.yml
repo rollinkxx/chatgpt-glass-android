@@ -143,6 +143,15 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
+      - name: Remove temporary production keystore after signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_FILE:-}" ]]; then
+            rm -f -- "$ANDROID_KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_FILE=" >> "$GITHUB_ENV"
+          fi
+
       - name: Verify APK signature and prepare release evidence
         shell: bash
         run: |
@@ -175,6 +184,40 @@ jobs:
           grep -F "targetSdkVersion:'37'" release-packaged-sdk.txt
 
           sha256sum "$apk_path" "app/build/outputs/mapping/release/mapping.txt" > release-sha256.txt
+
+      - name: Enable KVM when available and allow official TCG fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available to the runner; emulator will use hardware acceleration."
+            ls -l /dev/kvm
+          else
+            echo "::warning::KVM is not accessible on this runner; allowing the emulator's documented TCG software fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Smoke test production-signed R8 APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio
+          disable-linux-hw-accel: auto
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          working-directory: ${{ github.workspace }}
+          script: |
+            sh .github/scripts/smoke-test-r8-release.sh
 
       - name: Upload signed APK validation artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
