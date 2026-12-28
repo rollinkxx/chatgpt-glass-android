@@ -45,7 +45,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/top_subtitle"
                 android:textColor="@color/text_muted"
-                android:textSize="10sp"
+                android:textSize="11sp"
                 android:letterSpacing="0.08" />
         </LinearLayout>
 
@@ -143,6 +143,7 @@
         android:elevation="16dp"
         android:gravity="center"
         android:orientation="horizontal"
+        android:baselineAligned="false"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
         android:paddingTop="7dp"
