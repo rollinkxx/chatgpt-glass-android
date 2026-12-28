@@ -29,7 +29,8 @@ class DownloadRequestPolicyTest {
             "file:///sdcard/private.txt",
             "https://user:pass@example.org/file.pdf",
             "https://example.org:8443/file.pdf",
-            "https:///missing-host"
+            "https:///missing-host",
+            "https://example.org/" + "a".repeat(9_000)
         )
 
         rejected.forEach { assertFalse("Expected rejected URL: $it", DownloadRequestPolicy.isAllowedUrl(it)) }
