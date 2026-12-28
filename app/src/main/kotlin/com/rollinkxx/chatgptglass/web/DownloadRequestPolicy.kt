@@ -10,12 +10,13 @@ import java.util.Locale
  * accepted by this policy or forwarded by the download implementation.
  */
 internal object DownloadRequestPolicy {
+    private const val MAX_URL_LENGTH = 8_192
     private const val MAX_FILE_NAME_LENGTH = 128
     private const val MAX_USER_AGENT_LENGTH = 512
     private val safeFileNameCharacter = Regex("[^A-Za-z0-9._()\\-]")
 
     fun isAllowedUrl(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
+        if (url.isNullOrBlank() || url.length > MAX_URL_LENGTH) return false
 
         val uri = try {
             URI(url.trim())
