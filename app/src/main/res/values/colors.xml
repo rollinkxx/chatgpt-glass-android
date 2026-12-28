@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="obsidian">#101116</color>
-    <color name="surface">#181B24</color>
-    <color name="surface_raised">#202432</color>
     <color name="cyan">#22D3EE</color>
     <color name="violet">#8B5CF6</color>
     <color name="text_primary">#F5F7FB</color>
