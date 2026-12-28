@@ -358,12 +358,15 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onRendererGone(view: WebView): Boolean {
+                val isCurrentRenderer = view === webViewForTesting
                 recoverFromRendererExit(view)
-                recordActivity(
-                    ActivityCategory.RENDERER_RECOVERED,
-                    R.string.activity_renderer_recovered_title,
-                    R.string.activity_renderer_recovered_detail
-                )
+                if (isCurrentRenderer) {
+                    recordActivity(
+                        ActivityCategory.RENDERER_RECOVERED,
+                        R.string.activity_renderer_recovered_title,
+                        R.string.activity_renderer_recovered_detail
+                    )
+                }
                 return true
             }
         })
@@ -980,10 +983,10 @@ class MainActivity : ComponentActivity() {
         val message = if (entries.isEmpty()) {
             getString(R.string.activity_history_empty)
         } else {
-            entries.joinToString("\\n\\n") { entry ->
+            entries.joinToString("\n\n") { entry ->
                 val timestamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
                     .format(Date(entry.timestampMillis))
-                "$timestamp\\n${entry.title}\\n${entry.detail}"
+                "$timestamp\n${entry.title}\n${entry.detail}"
             }
         }
         AlertDialog.Builder(this)
