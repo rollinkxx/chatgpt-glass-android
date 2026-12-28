@@ -71,14 +71,15 @@ jobs:
           set -euo pipefail
           aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -x "$aapt_path"
-          "$aapt_path" dump badging app/build/outputs/apk/debug/app-debug.apk \
+          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort | tail -n 1)"
+          test -s "$release_apk"
+          "$aapt_path" dump badging "$release_apk" \
             | grep -E "^(package:|sdkVersion:|targetSdkVersion:)" \
             | tee android-packaged-sdk.txt
           grep -F "targetSdkVersion:'37'" android-packaged-sdk.txt
+          grep -F "sdkVersion:'24'" android-packaged-sdk.txt
 
           debug_apk="app/build/outputs/apk/debug/app-debug.apk"
-          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort | tail -n 1)"
-          test -s "$release_apk"
           debug_bytes="$(stat -c '%s' "$debug_apk")"
           release_bytes="$(stat -c '%s' "$release_apk")"
           delta_bytes="$((debug_bytes - release_bytes))"
