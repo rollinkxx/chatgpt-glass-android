@@ -1,6 +1,9 @@
 package com.rollinkxx.chatgptglass
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
@@ -11,8 +14,14 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import com.rollinkxx.chatgptglass.ui.NativeDestination
 import com.rollinkxx.chatgptglass.web.ChatEntryPoint
+import com.rollinkxx.chatgptglass.web.ChatWebViewCallbacks
+import com.rollinkxx.chatgptglass.web.ChatWebViewFactory
+import com.rollinkxx.chatgptglass.web.NavigationDecision
+import com.rollinkxx.chatgptglass.web.WebErrorState
+import com.rollinkxx.chatgptglass.web.WebNavigationPolicy
 
 class MainActivity : ComponentActivity() {
     private lateinit var contentHost: FrameLayout
@@ -29,6 +38,7 @@ class MainActivity : ComponentActivity() {
     internal var currentDestinationForTesting: NativeDestination = NativeDestination.CHAT
         private set
 
+    private var webErrorState = WebErrorState.READY
     private val cyan by lazy { ContextCompat.getColor(this, R.color.cyan) }
     private val muted by lazy { ContextCompat.getColor(this, R.color.text_muted) }
 
@@ -47,17 +57,8 @@ class MainActivity : ComponentActivity() {
         errorPanel = findViewById(R.id.error_panel)
         bottomNavigation = findViewById(R.id.bottom_navigation)
 
-        webViewForTesting = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-        }
-        contentHost.addView(
-            webViewForTesting,
-            0,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
+        webViewForTesting = createChatWebView()
+        attachWebView(webViewForTesting)
 
         refreshButton.setOnClickListener { webViewForTesting.reload() }
         findViewById<View>(R.id.btn_retry).setOnClickListener { retryChat() }
@@ -84,8 +85,120 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onPause() {
+        webViewForTesting.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webViewForTesting.isInitialized) webViewForTesting.onResume()
+    }
+
     internal fun showDestinationForTesting(destination: NativeDestination) {
         showDestination(destination)
+    }
+
+    private fun createChatWebView(): WebView {
+        return ChatWebViewFactory.create(this, object : ChatWebViewCallbacks {
+            override fun onPageStarted(url: String?) {
+                webErrorState = WebErrorState.LOADING
+                if (currentDestinationForTesting == NativeDestination.CHAT) {
+                    errorPanel.isVisible = false
+                    progressBar.isVisible = true
+                    progressBar.progress = 0
+                }
+            }
+
+            override fun onPageFinished(url: String?) {
+                webErrorState = WebErrorState.READY
+                if (currentDestinationForTesting == NativeDestination.CHAT) {
+                    progressBar.isVisible = false
+                    errorPanel.isVisible = false
+                }
+            }
+
+            override fun onProgressChanged(progress: Int) {
+                if (currentDestinationForTesting == NativeDestination.CHAT) {
+                    progressBar.progress = progress
+                    progressBar.isVisible = progress in 1..99
+                }
+            }
+
+            override fun onMainFrameNetworkError() {
+                showWebError(WebErrorState.NETWORK_ERROR)
+            }
+
+            override fun onSslError() {
+                showWebError(WebErrorState.SSL_ERROR)
+            }
+
+            override fun openExternalUrl(url: String) {
+                if (WebNavigationPolicy.classify(url) != NavigationDecision.EXTERNAL) return
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: ActivityNotFoundException) {
+                    showWebError(WebErrorState.NETWORK_ERROR)
+                }
+            }
+
+            override fun onRendererGone(view: WebView): Boolean {
+                recoverFromRendererExit(view)
+                return true
+            }
+        })
+    }
+
+    private fun attachWebView(view: WebView) {
+        view.setBackgroundColor(Color.TRANSPARENT)
+        contentHost.addView(
+            view,
+            0,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun recoverFromRendererExit(failedView: WebView) {
+        if (failedView !== webViewForTesting) return
+        contentHost.removeView(failedView)
+        failedView.destroy()
+        webViewForTesting = createChatWebView()
+        attachWebView(webViewForTesting)
+        webViewForTesting.loadUrl(ChatEntryPoint.NEW_CHAT_URL)
+    }
+
+    private fun showWebError(state: WebErrorState) {
+        webErrorState = state
+        if (currentDestinationForTesting != NativeDestination.CHAT) return
+
+        val title = findViewById<TextView>(R.id.error_title)
+        val message = findViewById<TextView>(R.id.error_message)
+        when (state) {
+            WebErrorState.NETWORK_ERROR -> {
+                title.setText(R.string.network_error_title)
+                message.setText(R.string.network_error_message)
+            }
+            WebErrorState.SSL_ERROR -> {
+                title.text = "Koneksi aman tidak dapat diverifikasi"
+                message.text = "Android memblokir halaman karena sertifikat TLS tidak dapat dipercaya. Tidak ada opsi untuk melewati pemeriksaan ini."
+            }
+            else -> return
+        }
+        progressBar.isVisible = false
+        errorPanel.isVisible = true
+    }
+
+    private fun retryChat() {
+        errorPanel.isVisible = false
+        webViewForTesting.visibility = View.VISIBLE
+        if (webViewForTesting.url.isNullOrBlank()) {
+            webViewForTesting.loadUrl(ChatEntryPoint.NEW_CHAT_URL)
+        } else {
+            webViewForTesting.reload()
+        }
     }
 
     private fun showDestination(destination: NativeDestination) {
@@ -95,6 +208,8 @@ class MainActivity : ComponentActivity() {
         webViewForTesting.visibility = if (isChat) View.VISIBLE else View.GONE
         secondaryHost.visibility = if (isChat) View.GONE else View.VISIBLE
         refreshButton.visibility = if (isChat) View.VISIBLE else View.GONE
+        progressBar.visibility = if (isChat && webErrorState == WebErrorState.LOADING) View.VISIBLE else View.GONE
+        errorPanel.visibility = if (isChat && webErrorState.canRetry) View.VISIBLE else View.GONE
 
         if (isChat) {
             topTitle.text = getString(R.string.app_name)
@@ -228,12 +343,6 @@ class MainActivity : ComponentActivity() {
         ).apply {
             if (topMargin > 0) this.topMargin = topMargin
         }
-    }
-
-    private fun retryChat() {
-        errorPanel.visibility = View.GONE
-        webViewForTesting.visibility = View.VISIBLE
-        webViewForTesting.loadUrl(ChatEntryPoint.NEW_CHAT_URL)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
