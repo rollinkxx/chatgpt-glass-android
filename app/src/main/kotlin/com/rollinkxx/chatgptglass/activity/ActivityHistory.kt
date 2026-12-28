@@ -100,12 +100,15 @@ internal class ActivityHistoryRepository(context: Context) {
             .putString(eventKey(nextId), ActivityHistoryCodec.encode(entry))
 
         val retainedIds = preferences.all.keys
+            .asSequence()
             .filter { it.startsWith(EVENT_PREFIX) }
-            .mapNotNull { key -> preferences.getString(key, null)?.let(ActivityHistoryCodec::decode) }
+            .mapNotNull { key ->
+                (preferences.all[key] as? String)?.let(ActivityHistoryCodec::decode)
+            }
+            .plus(entry)
             .sortedByDescending { it.id }
             .take(MAX_ENTRIES)
             .mapTo(mutableSetOf()) { it.id }
-        retainedIds += nextId
 
         preferences.all.keys
             .filter { it.startsWith(EVENT_PREFIX) }
