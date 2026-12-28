@@ -75,7 +75,7 @@ jobs:
               print("::error::MINOR and PATCH components must each be <= 999.")
               sys.exit(1)
 
-          version_code = major * 1_000_000 + minor * 1_000 + patch
+          version_code = 1_000_000 + major * 1_000_000 + minor * 1_000 + patch
           if version_code < 1 or version_code > 2_147_483_647:
               print("::error::The derived Android versionCode is outside the supported positive 32-bit range.")
               sys.exit(1)
