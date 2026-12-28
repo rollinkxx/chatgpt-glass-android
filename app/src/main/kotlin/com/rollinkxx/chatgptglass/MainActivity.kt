@@ -24,6 +24,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -242,9 +243,9 @@ class MainActivity : ComponentActivity() {
             override fun openExternalUrl(url: String) {
                 if (WebNavigationPolicy.classify(url) != NavigationDecision.EXTERNAL) return
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                 } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(this@MainActivity, "Tidak ada aplikasi untuk membuka tautan ini.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, R.string.external_link_unavailable, Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -325,8 +326,7 @@ class MainActivity : ComponentActivity() {
 
     private fun isCurrentTrustedOrigin(request: PermissionRequest): Boolean {
         val origin = request.origin ?: return false
-        val pageUri = runCatching { Uri.parse(webViewForTesting.url ?: return false) }.getOrNull()
-            ?: return false
+        val pageUri = webViewForTesting.url?.toUri() ?: return false
         return "https".equals(origin.scheme, ignoreCase = true) &&
             "https".equals(pageUri.scheme, ignoreCase = true) &&
             origin.host.equals(pageUri.host, ignoreCase = true)
@@ -363,8 +363,8 @@ class MainActivity : ComponentActivity() {
                 message.setText(R.string.network_error_message)
             }
             WebErrorState.SSL_ERROR -> {
-                title.text = "Koneksi aman tidak dapat diverifikasi"
-                message.text = "Android memblokir halaman karena sertifikat TLS tidak dapat dipercaya. Tidak ada opsi untuk melewati pemeriksaan ini."
+                title.setText(R.string.ssl_error_title)
+                message.setText(R.string.ssl_error_message)
             }
             else -> return
         }
