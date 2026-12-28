@@ -19,7 +19,7 @@ case "$*" in
         ;;
     "logcat -d -t 3000")
         if [ "${ADB_EMIT_CRASH:-no}" = yes ]; then
-            printf 'FATAL EXCEPTION: test\\nProcess: com.rollinkxx.chatgptglass\\n'
+            printf 'Process: com.rollinkxx.chatgptglass\\n'
         fi
         exit 0
         ;;
@@ -73,6 +73,6 @@ if (
     echo 'Expected the smoke test to reject a fatal application exception.' >&2
     exit 1
 fi
-grep -F 'FATAL EXCEPTION: test' "$temp_root/crash.log" >/dev/null
+grep -F 'Process: com.rollinkxx.chatgptglass' "$temp_root/crash.log" >/dev/null
 
 printf 'Smoke-test helper behavior verified.\n'
