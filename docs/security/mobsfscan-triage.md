@@ -1,11 +1,11 @@
 # MobSFScan Triage — StrandHogg 2.0
 
-**Status:** Source-scan false-positive candidate; verified against the packaged APK metadata.
-**Scope:** ChatGPT Glass Android CI, PR #2.
+**Status:** Source manifest now declares the same SDK levels as the Gradle configuration; latest MobSFScan must confirm that the finding is resolved.
+**Scope:** ChatGPT Glass Android CI, PR #3.
 
-## Observed finding
+## Original finding
 
-MobSFScan reports `android_task_hijacking2` on `app/src/main/AndroidManifest.xml`, severity 9.0, and describes the app as having target SDK 26. The source manifest does not declare a `<uses-sdk>` element because the Android Gradle Plugin project uses the module DSL as the source of truth:
+The earlier MobSFScan report raised `android_task_hijacking2` with target SDK 26. The project originally omitted `<uses-sdk>` from the source manifest and relied on the Android Gradle Plugin DSL:
 
 ```kotlin
 defaultConfig {
@@ -14,29 +14,31 @@ defaultConfig {
 }
 ```
 
-The scanner's manifest parser reads targetSdkVersion from the raw `<uses-sdk>` element. When it is absent, it falls back to 26. Its task-hijacking rule then evaluates the exported launcher activity against that fallback value.
+The scanner's raw manifest parser read the missing `<uses-sdk>` element as a fallback target SDK of 26, even though the APK produced by AGP contained target SDK 37. The prior CI run confirmed the packaged APK reported `targetSdkVersion:'37'`.
 
-## Verification against the actual build
+## Current source and packaged checks
 
-The Android CI diagnostic job runs:
+The main manifest now declares:
 
-```bash
-aapt dump badging app/build/outputs/apk/debug/app-debug.apk
+```xml
+<uses-sdk
+    android:minSdkVersion="24"
+    android:targetSdkVersion="37" />
 ```
 
-It asserts that the packaged APK reports:
+The module Gradle DSL remains authoritative for variants and must stay synchronized. PR CI now inspects the minified release APK using `aapt dump badging` and asserts both:
 
 ```text
+sdkVersion:'24'
 targetSdkVersion:'37'
 ```
-
-In CI run 52226483500 for PR #2 head `ac223cc355d43f9fb23b363cc4c6d0275768937b`, the packaged APK metadata check passed and the MobSFScan report still reported target SDK 26 on the raw source manifest. This demonstrates the scanner/parser discrepancy rather than an effective APK target SDK of 26.
 
 ## Disposition
 
 - Do not suppress the MobSF rule.
-- Do not change `launchMode=singleTop` to `singleInstance` merely to silence the source scan. That would change task and navigation behavior without addressing the underlying metadata discrepancy.
-- Keep the CI assertion against the packaged APK's effective target SDK.
-- Re-evaluate the finding if the APK metadata assertion ever fails, if the target SDK is lowered below 29, or if the scanner begins analyzing the merged/packaged manifest.
+- Do not change `launchMode=singleTop` to `singleInstance` solely to quiet a source scan; that would alter task/navigation behavior.
+- The current PR's MobSFScan result is the acceptance evidence. Until that result completes, this is a remediation under verification—not a confirmed resolved finding.
+- Keep the packaged APK SDK assertions to prevent drift between the source manifest and Gradle configuration.
+- Re-evaluate the finding if the source scanner still reports target SDK 26, the APK assertion fails, or target SDK is lowered below 29.
 
-This note is a documented triage, not a claim that the entire application has no security findings. Continue reviewing all other scan findings and the runtime behavior of exported components.
+This note does not claim the entire application has no security findings. Review every new scan finding and exported-component behavior independently.
