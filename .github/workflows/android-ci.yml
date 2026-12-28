@@ -35,7 +35,32 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
           test -n "${ANDROID_HOME:-}"
           test -x "${ANDROID_HOME}/platform-tools/adb"
-      - name: Build debug and optimized release with visible diagnostics
+      - name: Create disposable signing key for R8 emulator smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          keystore_path="${RUNNER_TEMP}/chatgpt-glass-ci-smoke.p12"
+          password="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt \
+            -keystore "$keystore_path" \
+            -storetype PKCS12 \
+            -storepass "$password" \
+            -keypass "$password" \
+            -alias chatgptglass-ci \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 7 \
+            -dname "CN=ChatGPT Glass CI"
+          test -s "$keystore_path"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$keystore_path"
+            echo "ANDROID_KEYSTORE_PASSWORD=$password"
+            echo "ANDROID_KEY_ALIAS=chatgptglass-ci"
+            echo "ANDROID_KEY_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
+          echo "Disposable PKCS12 signing identity prepared for this CI run only."
+
+      - name: Build debug and optimized signed release with visible diagnostics
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
