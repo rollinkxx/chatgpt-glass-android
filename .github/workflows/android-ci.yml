@@ -33,13 +33,52 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
-      - name: Upload optimized release candidate and R8 mapping
+      - name: Verify packaged SDK and compare APK sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt_path"
+          "$aapt_path" dump badging app/build/outputs/apk/debug/app-debug.apk \
+            | grep -E "^(package:|sdkVersion:|targetSdkVersion:)" \
+            | tee android-packaged-sdk.txt
+          grep -F "targetSdkVersion:'37'" android-packaged-sdk.txt
+
+          debug_apk="app/build/outputs/apk/debug/app-debug.apk"
+          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort | tail -n 1)"
+          test -s "$release_apk"
+          debug_bytes="$(stat -c '%s' "$debug_apk")"
+          release_bytes="$(stat -c '%s' "$release_apk")"
+          delta_bytes="$((debug_bytes - release_bytes))"
+          reduction_percent="$(awk -v before="$debug_bytes" -v after="$release_bytes" 'BEGIN { if (before == 0) print "0.00"; else printf "%.2f", ((before-after)/before)*100 }')"
+          {
+            echo "debug_apk=$debug_apk"
+            echo "debug_bytes=$debug_bytes"
+            echo "release_apk=$release_apk"
+            echo "release_bytes=$release_bytes"
+            echo "debug_minus_release_bytes=$delta_bytes"
+            echo "release_size_reduction_percent=$reduction_percent"
+          } > apk-size-report.txt
+          cat apk-size-report.txt
+          {
+            echo "## APK size comparison"
+            echo "| Variant | Size (bytes) |"
+            echo "|---|---:|"
+            echo "| Debug | $debug_bytes |"
+            echo "| R8 release | $release_bytes |"
+            echo ""
+            echo "R8 size reduction: $reduction_percent% (positive means release is smaller)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload optimized release candidate, R8 mapping, and size evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: chatgpt-glass-r8-release-candidate
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/mapping/release/mapping.txt
+            apk-size-report.txt
+            android-packaged-sdk.txt
           if-no-files-found: error
           retention-days: 14
 
