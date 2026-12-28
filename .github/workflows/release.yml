@@ -56,7 +56,7 @@ jobs:
             selected_tag="$INPUT_VERSION_TAG"
           elif [[ "$REF_TYPE" == "tag" ]]; then
             selected_tag="$REF_NAME"
-          elif [[ "$HEAD_COMMIT_MESSAGE" =~ \\[release\\][[:space:]]+(v[0-9]+\\.[0-9]+\\.[0-9]+) ]]; then
+          elif [[ "$HEAD_COMMIT_MESSAGE" =~ \[release\][[:space:]]+(v[0-9]+\.[0-9]+\.[0-9]+) ]]; then
             selected_tag="${BASH_REMATCH[1]}"
           else
             echo "::error::A main-branch release commit must start with '[release] vMAJOR.MINOR.PATCH'."
