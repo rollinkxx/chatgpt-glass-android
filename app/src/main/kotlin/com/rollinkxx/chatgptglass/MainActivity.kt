@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -41,6 +43,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import com.rollinkxx.chatgptglass.activity.ActivityCategory
+import com.rollinkxx.chatgptglass.activity.ActivityHistoryRepository
+import com.rollinkxx.chatgptglass.diagnostics.DiagnosticReportFormatter
+import com.rollinkxx.chatgptglass.diagnostics.DiagnosticSnapshot
+import com.rollinkxx.chatgptglass.diagnostics.InternetStatus
+import com.rollinkxx.chatgptglass.diagnostics.WebViewStatus
 import com.rollinkxx.chatgptglass.settings.AppPreferences
 import com.rollinkxx.chatgptglass.ui.NativeDestination
 import com.rollinkxx.chatgptglass.web.ChatEntryPoint
@@ -52,6 +60,8 @@ import com.rollinkxx.chatgptglass.web.NavigationDecision
 import com.rollinkxx.chatgptglass.web.WebErrorState
 import com.rollinkxx.chatgptglass.web.WebNavigationPolicy
 import com.rollinkxx.chatgptglass.web.WebPermissionPolicy
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private lateinit var contentHost: FrameLayout
@@ -66,6 +76,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var microphonePermissionLauncher: ActivityResultLauncher<String>
     private lateinit var legacyStoragePermissionLauncher: ActivityResultLauncher<String>
     private lateinit var appPreferences: AppPreferences
+    private lateinit var activityHistory: ActivityHistoryRepository
 
     internal lateinit var webViewForTesting: WebView
         private set
@@ -85,12 +96,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appPreferences = AppPreferences(this)
+        activityHistory = ActivityHistoryRepository(this)
         restorePendingDownload(savedInstanceState)
         registerActivityResultLaunchers()
         setContentView(R.layout.activity_main)
 
         window.statusBarColor = ContextCompat.getColor(this, R.color.obsidian)
         window.navigationBarColor = ContextCompat.getColor(this, R.color.obsidian)
+        updateScreenCaptureProtection()
 
         contentHost = findViewById(R.id.content_host)
         secondaryHost = findViewById(R.id.secondary_host)
@@ -248,6 +261,7 @@ class MainActivity : ComponentActivity() {
         if (::webViewForTesting.isInitialized) webViewForTesting.onResume()
         if (::appPreferences.isInitialized && ::webViewForTesting.isInitialized) {
             updateKeepScreenOn()
+            updateScreenCaptureProtection()
         }
     }
 
@@ -273,6 +287,11 @@ class MainActivity : ComponentActivity() {
         return ChatWebViewFactory.create(this, object : ChatWebViewCallbacks {
             override fun onPageStarted(url: String?) {
                 webErrorState = WebErrorState.LOADING
+                recordActivity(
+                    ActivityCategory.WEB_PAGE_LOADING,
+                    R.string.activity_page_started_title,
+                    R.string.activity_page_started_detail
+                )
                 if (currentDestinationForTesting == NativeDestination.CHAT) {
                     errorPanel.isVisible = false
                     progressBar.isVisible = true
@@ -282,6 +301,11 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageFinished(url: String?) {
                 webErrorState = WebErrorState.READY
+                recordActivity(
+                    ActivityCategory.WEB_PAGE_LOADED,
+                    R.string.activity_page_finished_title,
+                    R.string.activity_page_finished_detail
+                )
                 if (currentDestinationForTesting == NativeDestination.CHAT) {
                     progressBar.isVisible = false
                     errorPanel.isVisible = false
@@ -335,6 +359,11 @@ class MainActivity : ComponentActivity() {
 
             override fun onRendererGone(view: WebView): Boolean {
                 recoverFromRendererExit(view)
+                recordActivity(
+                    ActivityCategory.RENDERER_RECOVERED,
+                    R.string.activity_renderer_recovered_title,
+                    R.string.activity_renderer_recovered_detail
+                )
                 return true
             }
         })
@@ -405,6 +434,11 @@ class MainActivity : ComponentActivity() {
 
             val downloadId = manager.enqueue(request)
             if (downloadId >= 0L) {
+                recordActivity(
+                    ActivityCategory.DOWNLOAD_ENQUEUED,
+                    R.string.activity_download_enqueued_title,
+                    R.string.activity_download_enqueued_detail
+                )
                 showToast(R.string.download_started)
             } else {
                 showToast(R.string.download_unavailable)
@@ -470,8 +504,20 @@ class MainActivity : ComponentActivity() {
             )
         ) {
             request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            recordActivity(
+                ActivityCategory.MICROPHONE_GRANTED,
+                R.string.activity_microphone_granted_title,
+                R.string.activity_microphone_granted_detail
+            )
         } else {
             request?.deny()
+            if (request != null) {
+                recordActivity(
+                    ActivityCategory.MICROPHONE_DENIED,
+                    R.string.activity_microphone_denied_title,
+                    R.string.activity_microphone_denied_detail
+                )
+            }
         }
     }
 
@@ -514,10 +560,20 @@ class MainActivity : ComponentActivity() {
             WebErrorState.NETWORK_ERROR -> {
                 title.setText(R.string.network_error_title)
                 message.setText(R.string.network_error_message)
+                recordActivity(
+                    ActivityCategory.NETWORK_ERROR,
+                    R.string.activity_network_error_title,
+                    R.string.activity_network_error_detail
+                )
             }
             WebErrorState.SSL_ERROR -> {
                 title.setText(R.string.ssl_error_title)
                 message.setText(R.string.ssl_error_message)
+                recordActivity(
+                    ActivityCategory.TLS_ERROR,
+                    R.string.activity_ssl_error_title,
+                    R.string.activity_ssl_error_detail
+                )
             }
             else -> return
         }
@@ -663,6 +719,31 @@ class MainActivity : ComponentActivity() {
                 ) { clearWebCacheOnly() }
             )
             column.addView(
+                column.addView(
+                createSettingsSwitch(
+                    title = getString(R.string.setting_screen_privacy_title),
+                    description = getString(R.string.setting_screen_privacy_description),
+                    checked = appPreferences.screenCaptureProtectionEnabled
+                ) { enabled ->
+                    appPreferences.screenCaptureProtectionEnabled = enabled
+                    updateScreenCaptureProtection()
+                }
+            )
+            column.addView(
+                createSettingsAction(
+                    title = getString(R.string.setting_activity_history_title),
+                    description = getString(R.string.setting_activity_history_description),
+                    buttonLabel = getString(R.string.setting_activity_history_button)
+                ) { showActivityHistory() }
+            )
+            column.addView(
+                createSettingsAction(
+                    title = getString(R.string.setting_diagnostic_title),
+                    description = getString(R.string.setting_diagnostic_description),
+                    buttonLabel = getString(R.string.setting_diagnostic_button)
+                ) { shareDiagnosticReport() }
+            )
+            column.addView(
                 createSettingsAction(
                     title = getString(R.string.setting_session_title),
                     description = getString(R.string.setting_session_description),
@@ -676,6 +757,26 @@ class MainActivity : ComponentActivity() {
                 BuildConfig.VERSION_NAME,
                 "Aplikasi shell native untuk chatgpt.com."
             ))
+            column.addView(glassCard(
+                getString(R.string.about_internet_title),
+                currentInternetStatus().label,
+                getString(R.string.about_internet_detail)
+            ))
+            column.addView(glassCard(
+                getString(R.string.about_webview_title),
+                currentWebViewStatus().label,
+                getString(R.string.about_webview_detail)
+            ))
+            column.addView(glassCard(
+                getString(R.string.about_provider_title),
+                currentWebViewProvider() ?: getString(R.string.about_provider_missing),
+                getString(R.string.about_provider_detail)
+            ))
+            column.addView(createSettingsAction(
+                title = getString(R.string.setting_diagnostic_title),
+                description = getString(R.string.setting_diagnostic_description),
+                buttonLabel = getString(R.string.setting_diagnostic_button)
+            ) { shareDiagnosticReport() })
             column.addView(glassCard(
                 "Keterbatasan",
                 "Antarmuka ChatGPT tetap resmi",
@@ -762,6 +863,11 @@ class MainActivity : ComponentActivity() {
     private fun clearWebCacheOnly() {
         // clearCache removes WebView's page/resource cache, not cookies or WebStorage.
         webViewForTesting.clearCache(true)
+        activityHistory.record(
+            ActivityCategory.CACHE_CLEARED,
+            getString(R.string.activity_cache_cleared_title),
+            getString(R.string.activity_cache_cleared_detail)
+        )
         showToast(R.string.setting_cache_cleared)
     }
 
@@ -784,6 +890,11 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed || !::webViewForTesting.isInitialized) return@runOnUiThread
                 CookieManager.getInstance().flush()
                 WebStorage.getInstance().deleteAllData()
+                activityHistory.record(
+                    ActivityCategory.SESSION_CLEARED,
+                    getString(R.string.activity_session_cleared_title),
+                    getString(R.string.activity_session_cleared_detail)
+                )
                 webViewForTesting.clearHistory()
                 webViewForTesting.clearCache(true)
                 webErrorState = WebErrorState.LOADING
@@ -792,6 +903,111 @@ class MainActivity : ComponentActivity() {
                 showToast(R.string.setting_session_cleared)
             }
         }
+    }
+
+    private fun recordActivity(category: ActivityCategory, titleResource: Int, detailResource: Int) {
+        activityHistory.record(category, getString(titleResource), getString(detailResource))
+    }
+
+    private fun updateScreenCaptureProtection() {
+        if (!::appPreferences.isInitialized) return
+        if (appPreferences.screenCaptureProtectionEnabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    internal fun setScreenCaptureProtectionForTesting(enabled: Boolean) {
+        appPreferences.screenCaptureProtectionEnabled = enabled
+        updateScreenCaptureProtection()
+    }
+
+    private fun currentInternetStatus(): InternetStatus {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return InternetStatus.UNKNOWN
+        val activeNetwork = manager.activeNetwork ?: return InternetStatus.NO_ACTIVE_NETWORK
+        val capabilities = manager.getNetworkCapabilities(activeNetwork) ?: return InternetStatus.UNKNOWN
+        return when {
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ->
+                InternetStatus.VALIDATED
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ->
+                InternetStatus.INTERNET_UNVALIDATED
+            else -> InternetStatus.NO_INTERNET
+        }
+    }
+
+    private fun currentWebViewStatus(): WebViewStatus = when (webErrorState) {
+        WebErrorState.LOADING -> WebViewStatus.LOADING
+        WebErrorState.READY -> WebViewStatus.READY
+        WebErrorState.NETWORK_ERROR -> WebViewStatus.NETWORK_ERROR
+        WebErrorState.SSL_ERROR -> WebViewStatus.SSL_ERROR
+    }
+
+    private fun currentWebViewProvider(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val provider = WebView.getCurrentWebViewPackage() ?: return null
+        return "${provider.packageName} ${provider.versionName ?: ""}".trim()
+    }
+
+    private fun shareDiagnosticReport() {
+        val snapshot = DiagnosticSnapshot(
+            appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            androidRelease = Build.VERSION.RELEASE ?: "Tidak diketahui",
+            apiLevel = Build.VERSION.SDK_INT,
+            internetStatus = currentInternetStatus(),
+            webViewProvider = currentWebViewProvider(),
+            webViewStatus = currentWebViewStatus(),
+            microphonePermissionGranted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED,
+            capturedAt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date())
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.diagnostic_report_subject))
+            putExtra(Intent.EXTRA_TEXT, DiagnosticReportFormatter.format(snapshot))
+        }
+        try {
+            startActivity(Intent.createChooser(sendIntent, getString(R.string.diagnostic_report_subject)))
+        } catch (_: ActivityNotFoundException) {
+            showToast(R.string.diagnostic_share_unavailable)
+        }
+    }
+
+    private fun showActivityHistory() {
+        val entries = activityHistory.recent(50)
+        val message = if (entries.isEmpty()) {
+            getString(R.string.activity_history_empty)
+        } else {
+            entries.joinToString("\\n\\n") { entry ->
+                val timestamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+                    .format(Date(entry.timestampMillis))
+                "$timestamp\\n${entry.title}\\n${entry.detail}"
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.activity_history_title)
+            .setMessage(message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.activity_history_close, null)
+            .setNeutralButton(R.string.activity_history_clear) { _, _ ->
+                confirmClearActivityHistory()
+            }
+            .show()
+    }
+
+    private fun confirmClearActivityHistory() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.activity_history_clear_title)
+            .setMessage(R.string.activity_history_clear_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.activity_history_clear) { _, _ ->
+                activityHistory.clear()
+                showToast(R.string.activity_history_clear_done)
+            }
+            .show()
     }
 
     private fun showToast(messageResource: Int) {
