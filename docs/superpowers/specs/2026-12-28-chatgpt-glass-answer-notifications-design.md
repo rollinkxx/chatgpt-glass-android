@@ -60,7 +60,7 @@ Notify the user when ChatGPT has finished generating an answer while ChatGPT Gla
 - Keep native event validation and generation/deduplication state in pure Kotlin components suitable for unit tests.
 - Keep permission, channel creation, and notification presentation in a dedicated notifier.
 - Track foreground visibility with the single Activity lifecycle; only emit notifications when the Activity is stopped/backgrounded.
-- Store only the notification preference and opaque deduplication state required to prevent repeats; never store message content.
+- Store only the notification preference. Keep generation/deduplication state in memory; do not persist generation IDs or message content.
 
 ## Acceptance
 
