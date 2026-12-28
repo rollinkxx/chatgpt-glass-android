@@ -61,7 +61,7 @@ class SettingsControlsTest {
                 assertTrue((activity.window.attributes.flags and keepScreenOnFlag) != 0)
 
                 activity.showDestinationForTesting(NativeDestination.SETTINGS)
-                assertFalse(activity.window.attributes.flags and keepScreenOnFlag != 0)
+                assertFalse((activity.window.attributes.flags and keepScreenOnFlag) != 0)
             }
         }
 
