@@ -6,6 +6,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
@@ -47,17 +48,17 @@ class SettingsControlsTest {
                 .perform(click())
             assertTrue(preferences.keepScreenOnEnabled)
 
-            onView(withText("Buka unduhan")).check(matches(isDisplayed()))
-            onView(withText("Bersihkan cache")).check(matches(isDisplayed()))
-            onView(withText("Hapus sesi dan keluar")).check(matches(isDisplayed()))
+            onView(withText("Buka unduhan")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("Bersihkan cache")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("Hapus sesi dan keluar")).perform(scrollTo()).check(matches(isDisplayed()))
 
             scenario.onActivity { activity ->
                 val keepScreenOnFlag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 assertSame(originalWebView, activity.webViewForTesting)
-                assertFalse(activity.window.attributes.flags and keepScreenOnFlag != 0)
+                assertFalse((activity.window.attributes.flags and keepScreenOnFlag) != 0)
 
                 activity.showDestinationForTesting(NativeDestination.CHAT)
-                assertTrue(activity.window.attributes.flags and keepScreenOnFlag != 0)
+                assertTrue((activity.window.attributes.flags and keepScreenOnFlag) != 0)
 
                 activity.showDestinationForTesting(NativeDestination.SETTINGS)
                 assertFalse(activity.window.attributes.flags and keepScreenOnFlag != 0)
