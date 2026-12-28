@@ -72,11 +72,11 @@ jobs:
           script: |
             # The action executes this script with /bin/sh, so keep it POSIX-compatible.
             set -eu
-            release_dir="$GITHUB_WORKSPACE/app/build/outputs/apk/release"
+            release_dir="app/build/outputs/apk/release"
             release_apk="$(find "$release_dir" -maxdepth 1 -type f -name '*.apk' -print | sort | head -n 1)"
             if [ -z "$release_apk" ] || [ ! -s "$release_apk" ]; then
               echo "::error::No release APK found under $release_dir."
-              find "$GITHUB_WORKSPACE/app/build/outputs" -maxdepth 6 -type f \( -name '*.apk' -o -name 'output-metadata.json' \) -print 2>/dev/null || true
+              find app/build/outputs -maxdepth 6 -type f \( -name '*.apk' -o -name 'output-metadata.json' \) -print 2>/dev/null || true
               exit 1
             fi
             adb install -r "$release_apk"
