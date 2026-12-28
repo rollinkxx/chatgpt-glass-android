@@ -346,9 +346,10 @@ class MainActivity : ComponentActivity() {
 
     private fun recoverFromRendererExit(failedView: WebView) {
         if (failedView !== webViewForTesting) return
+        // Read the URL before destroy(); no WebView methods are valid after destruction.
+        val recoveryUrl = ChatEntryPoint.rendererRecoveryUrl(failedView.url)
         contentHost.removeView(failedView)
         failedView.destroy()
-        val recoveryUrl = ChatEntryPoint.rendererRecoveryUrl(failedView.url)
         webViewForTesting = createChatWebView()
         attachWebView(webViewForTesting)
         webViewForTesting.loadUrl(recoveryUrl)
