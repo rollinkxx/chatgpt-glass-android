@@ -46,4 +46,4 @@ Every published release includes the matching `mapping.txt`. Keep it with the ex
 
 ## Android versioning
 
-Release tags must use strict `vMAJOR.MINOR.PATCH` format, for example `v1.0.1`. The release workflow derives a monotonic Android `versionCode` as `MAJOR * 1,000,000 + MINOR * 1,000 + PATCH`, after validating each component. Keep tags increasing so Android accepts each APK as an in-place update.
+Release tags must use strict `vMAJOR.MINOR.PATCH` format, for example `v1.0.1`. The release workflow derives a monotonic Android `versionCode` as `1,000,000 + MAJOR * 1,000,000 + MINOR * 1,000 + PATCH`, after validating each component. Keep tags increasing so Android accepts each APK as an in-place update.
