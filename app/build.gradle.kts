@@ -14,6 +14,17 @@ val releaseSigningConfigured = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
+val configuredVersionCode = providers.environmentVariable("ANDROID_VERSION_CODE")
+    .orNull
+    ?.toIntOrNull()
+    ?: 1
+val configuredVersionName = providers.environmentVariable("ANDROID_VERSION_NAME")
+    .orNull
+    ?.takeIf { it.isNotBlank() }
+    ?: "1.0.0"
+
+require(configuredVersionCode > 0) { "ANDROID_VERSION_CODE must be a positive integer." }
+
 android {
     namespace = "com.rollinkxx.chatgptglass"
     compileSdk = 37
@@ -22,8 +33,8 @@ android {
         applicationId = "com.rollinkxx.chatgptglass"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = configuredVersionCode
+        versionName = configuredVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
