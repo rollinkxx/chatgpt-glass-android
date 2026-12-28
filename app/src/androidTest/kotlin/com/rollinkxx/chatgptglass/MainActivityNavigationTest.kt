@@ -33,7 +33,6 @@ class MainActivityNavigationTest {
             }
         }
     }
-}
 
     @Test
     fun screenCaptureProtectionIsOptInAndCanBeDisabled() {
