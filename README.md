@@ -19,7 +19,9 @@ The native Android shell provides:
 - Native bottom navigation for Chat, Settings, and About.
 - A persistent WebView instance while switching between native destinations.
 - Native loading, retry, and connection-error surfaces.
-- Native settings/about pages and a restrained dark glass visual treatment.
+- Native Download Manager integration for HTTPS file downloads.
+- Persistent haptic and keep-screen-on settings, cache-only cleanup, and a separately confirmed website-session reset.
+- A restrained dark glass visual treatment.
 
 The official ChatGPT website continues to own the message composer, conversation interface, account, history sidebar, and history search. These website components are intentionally not modified.
 
@@ -38,6 +40,20 @@ The official ChatGPT website continues to own the message composer, conversation
 Some identity providers restrict authentication in embedded WebViews. When a login method redirects to an external browser, the browser and the app's WebView may not share the same cookie store. Do not assume every sign-in provider works inside this wrapper. The actual login paths must be smoke-tested on a device.
 
 The app does not intercept passwords, session cookies, access tokens, or page DOM. It does not inject CSS or JavaScript into ChatGPT's private interface.
+
+## Release optimization
+
+The release variant enables the AGP 9.5 R8 optimization DSL. This enables code shrinking, obfuscation, and resource shrinking together. Debug builds remain unminified for easier diagnosis.
+
+Build an optimized unsigned release candidate and retain its R8 mapping file:
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+The optimized APK is written to `app/build/outputs/apk/release/app-release-unsigned.apk` when release signing secrets are not configured. The matching R8 mapping file is written to `app/build/outputs/mapping/release/mapping.txt`.
+
+For signed publishing, configure the four Actions Secrets described in [release signing](docs/release-signing.md), then either push a verified `v*` tag or merge the approved release PR with a commit title starting `[release] vMAJOR.MINOR.PATCH`. Ordinary merges do not publish. The release workflow verifies the certificate fingerprint and packaged SDK metadata before creating a GitHub Release.
 
 ## Build locally
 
@@ -72,7 +88,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Continuous integration
 
-Pull requests, pushes to `feat/android-webview-shell`, and manual workflow dispatch use the reusable workflow from [android-testing-infrastructure](https://github.com/rollinkxx/android-testing-infrastructure).
+Pull requests targeting `main`, pushes to `main`, and manual workflow dispatch use the reusable workflow from [android-testing-infrastructure](https://github.com/rollinkxx/android-testing-infrastructure).
 
 The workflow is pinned to the full infrastructure commit SHA:
 
@@ -80,12 +96,17 @@ The workflow is pinned to the full infrastructure commit SHA:
 
 The pipeline runs the Gradle build, JVM unit tests, lint, and KVM-accelerated API 35 x86_64 emulator instrumentation. It uploads the APK and test evidence as workflow artifacts.
 
-## Release scope
+## Signing and release security
 
-This initial milestone produces a **debug APK** for verification. Release signing and Play Store publication are not included. No signing keys, passwords, API credentials, or other secrets belong in this repository.
+Signing keys, passwords, and Base64 keystore data must never be committed. The signed release workflow reads these values only from GitHub Actions Secrets, decodes the keystore into the runner's temporary directory, and verifies the resulting APK with `apksigner`.
+
+Keep a secure offline backup of the keystore, its password, and the matching R8 mapping file for every published version. Losing the signing key can prevent future in-place updates. See [release signing](docs/release-signing.md).
 
 ## Project documents
 
 - [Approved design specification](docs/superpowers/specs/2026-12-28-chatgpt-glass-design.md)
-- [Implementation plan](docs/superpowers/plans/2026-12-28-chatgpt-glass-android-webview-shell.md)
+- [Release, signing, and R8 specification](docs/superpowers/specs/2026-12-28-chatgpt-glass-release-r8-design.md)
+- [Downloads specification](docs/superpowers/specs/2026-12-28-chatgpt-glass-downloads-design.md)
+- [Functional settings specification](docs/superpowers/specs/2026-12-28-chatgpt-glass-settings-optimization-design.md)
+- [Release signing instructions](docs/release-signing.md)
 - [Manual smoke-test checklist](docs/testing/manual-smoke-test.md)

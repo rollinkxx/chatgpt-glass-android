@@ -13,4 +13,32 @@
     <string name="ssl_error_message">Android memblokir halaman karena sertifikat TLS tidak dapat dipercaya. Tidak ada opsi untuk melewati pemeriksaan ini.</string>
     <string name="external_link_unavailable">Tidak ada aplikasi untuk membuka tautan ini.</string>
     <string name="retry">Coba lagi</string>
+
+    <string name="download_rejected">Tautan unduhan tidak aman sehingga diblokir.</string>
+    <string name="download_permission_required">Izin penyimpanan diperlukan untuk mengunduh file.</string>
+    <string name="download_permission_denied">Izin penyimpanan ditolak. Unduhan dibatalkan.</string>
+    <string name="download_started">Unduhan dimulai. Periksa notifikasi Android.</string>
+    <string name="download_unavailable">Layanan unduhan Android tidak tersedia saat ini.</string>
+    <string name="download_open_unavailable">Tidak dapat membuka daftar unduhan Android.</string>
+    <string name="download_description">Mengunduh file dari ChatGPT.</string>
+
+    <string name="setting_haptics_title">Getaran navigasi</string>
+    <string name="setting_haptics_description">Getaran singkat saat memilih Chat, Pengaturan, atau Tentang.</string>
+    <string name="setting_keep_screen_on_title">Jaga layar tetap aktif</string>
+    <string name="setting_keep_screen_on_description">Cegah layar mati otomatis selama halaman Chat terbuka.</string>
+    <string name="setting_downloads_title">Unduhan</string>
+    <string name="setting_downloads_description">Buka file yang telah diunduh melalui Download Manager Android.</string>
+    <string name="setting_downloads_button">Buka unduhan</string>
+    <string name="setting_cache_title">Cache halaman</string>
+    <string name="setting_cache_description">Hapus cache halaman sementara tanpa menghapus cookie atau sesi login.</string>
+    <string name="setting_cache_button">Bersihkan cache</string>
+    <string name="setting_cache_cleared">Cache halaman dibersihkan. Sesi login tetap dipertahankan.</string>
+    <string name="setting_session_title">Sesi ChatGPT</string>
+    <string name="setting_session_description">Hapus cookie dan data situs ChatGPT. Tindakan ini akan mengeluarkan Anda dari akun.</string>
+    <string name="setting_session_button">Hapus sesi dan keluar</string>
+    <string name="setting_session_confirm_title">Hapus sesi ChatGPT?</string>
+    <string name="setting_session_confirm_message">Cookie dan data situs ChatGPT akan dihapus. Anda akan keluar dari akun dan harus login kembali. Preferensi aplikasi tetap tersimpan. Lanjutkan?</string>
+    <string name="setting_session_confirm_action">Hapus sesi</string>
+    <string name="setting_session_cleared">Sesi situs dihapus. Silakan login kembali.</string>
+    <string name="cancel">Batal</string>
 </resources>

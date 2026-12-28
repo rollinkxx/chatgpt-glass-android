@@ -18,6 +18,13 @@ internal interface ChatWebViewCallbacks {
     fun onMainFrameNetworkError()
     fun onSslError()
     fun openExternalUrl(url: String)
+    fun onDownloadStart(
+        url: String?,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+        contentLength: Long
+    )
     fun onShowFileChooser(
         callback: ValueCallback<Array<Uri>>,
         params: WebChromeClient.FileChooserParams
@@ -54,6 +61,9 @@ internal object ChatWebViewFactory {
             }
             webViewClient = ChatWebViewClient(callbacks)
             webChromeClient = ChatWebChromeClient(callbacks)
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+                callbacks.onDownloadStart(url, userAgent, contentDisposition, mimeType, contentLength)
+            }
         }
     }
 }

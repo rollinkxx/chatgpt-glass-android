@@ -1,22 +1,34 @@
 package com.rollinkxx.chatgptglass
 
 import android.Manifest
+import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebStorage
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -29,10 +41,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import com.rollinkxx.chatgptglass.settings.AppPreferences
 import com.rollinkxx.chatgptglass.ui.NativeDestination
 import com.rollinkxx.chatgptglass.web.ChatEntryPoint
 import com.rollinkxx.chatgptglass.web.ChatWebViewCallbacks
 import com.rollinkxx.chatgptglass.web.ChatWebViewFactory
+import com.rollinkxx.chatgptglass.web.DownloadRequestPolicy
 import com.rollinkxx.chatgptglass.web.FileUploadCoordinator
 import com.rollinkxx.chatgptglass.web.NavigationDecision
 import com.rollinkxx.chatgptglass.web.WebErrorState
@@ -50,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var rootContainer: View
     private lateinit var filePickerLauncher: ActivityResultLauncher<Intent>
     private lateinit var microphonePermissionLauncher: ActivityResultLauncher<String>
+    private lateinit var legacyStoragePermissionLauncher: ActivityResultLauncher<String>
+    private lateinit var appPreferences: AppPreferences
 
     internal lateinit var webViewForTesting: WebView
         private set
@@ -59,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
     private val fileUploadCoordinator = FileUploadCoordinator<Array<Uri>>()
     private var pendingPermissionRequest: PermissionRequest? = null
+    private var pendingDownload: PendingDownload? = null
     private var keyboardVisible = false
     private var webErrorState = WebErrorState.READY
 
@@ -67,6 +84,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appPreferences = AppPreferences(this)
+        restorePendingDownload(savedInstanceState)
         registerActivityResultLaunchers()
         setContentView(R.layout.activity_main)
 
@@ -90,9 +109,18 @@ class MainActivity : ComponentActivity() {
 
         refreshButton.setOnClickListener { webViewForTesting.reload() }
         findViewById<View>(R.id.btn_retry).setOnClickListener { retryChat() }
-        findViewById<View>(R.id.nav_chat).setOnClickListener { showDestination(NativeDestination.CHAT) }
-        findViewById<View>(R.id.nav_settings).setOnClickListener { showDestination(NativeDestination.SETTINGS) }
-        findViewById<View>(R.id.nav_about).setOnClickListener { showDestination(NativeDestination.ABOUT) }
+        findViewById<View>(R.id.nav_chat).setOnClickListener {
+            performNavigationHaptic(it)
+            showDestination(NativeDestination.CHAT)
+        }
+        findViewById<View>(R.id.nav_settings).setOnClickListener {
+            performNavigationHaptic(it)
+            showDestination(NativeDestination.SETTINGS)
+        }
+        findViewById<View>(R.id.nav_about).setOnClickListener {
+            performNavigationHaptic(it)
+            showDestination(NativeDestination.ABOUT)
+        }
 
         val restoredDestination = savedInstanceState
             ?.getString(STATE_DESTINATION)
@@ -108,6 +136,18 @@ class MainActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(rootContainer)
     }
 
+    private fun restorePendingDownload(savedInstanceState: Bundle?) {
+        val state = savedInstanceState ?: return
+        val url = state.getString(STATE_DOWNLOAD_URL) ?: return
+        val fileName = state.getString(STATE_DOWNLOAD_FILE_NAME) ?: return
+        pendingDownload = PendingDownload(
+            url = url,
+            fileName = fileName,
+            userAgent = state.getString(STATE_DOWNLOAD_USER_AGENT),
+            mimeType = state.getString(STATE_DOWNLOAD_MIME_TYPE)
+        )
+    }
+
     private fun registerActivityResultLaunchers() {
         filePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val selectedUris = if (result.resultCode == RESULT_OK && result.data != null) {
@@ -121,6 +161,17 @@ class MainActivity : ComponentActivity() {
         microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             finishMicrophonePermissionRequest(granted)
         }
+
+        legacyStoragePermissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                val download = pendingDownload
+                pendingDownload = null
+                if (granted && download != null) {
+                    enqueueDownload(download)
+                } else if (download != null) {
+                    showToast(R.string.download_permission_denied)
+                }
+            }
     }
 
     private fun installKeyboardInsetsHandling() {
@@ -177,10 +228,17 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         webViewForTesting.saveState(outState)
         outState.putString(STATE_DESTINATION, currentDestinationForTesting.name)
+        pendingDownload?.let { download ->
+            outState.putString(STATE_DOWNLOAD_URL, download.url)
+            outState.putString(STATE_DOWNLOAD_FILE_NAME, download.fileName)
+            outState.putString(STATE_DOWNLOAD_USER_AGENT, download.userAgent)
+            outState.putString(STATE_DOWNLOAD_MIME_TYPE, download.mimeType)
+        }
         super.onSaveInstanceState(outState)
     }
 
     override fun onPause() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (::webViewForTesting.isInitialized) webViewForTesting.onPause()
         super.onPause()
     }
@@ -188,11 +246,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::webViewForTesting.isInitialized) webViewForTesting.onResume()
+        if (::appPreferences.isInitialized && ::webViewForTesting.isInitialized) {
+            updateKeepScreenOn()
+        }
     }
 
     override fun onDestroy() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         pendingPermissionRequest?.deny()
         pendingPermissionRequest = null
+        pendingDownload = null
         fileUploadCoordinator.cancel()
         if (::webViewForTesting.isInitialized) {
             (webViewForTesting.parent as? ViewGroup)?.removeView(webViewForTesting)
@@ -245,8 +308,18 @@ class MainActivity : ComponentActivity() {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                 } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(this@MainActivity, R.string.external_link_unavailable, Toast.LENGTH_SHORT).show()
+                    showToast(R.string.external_link_unavailable)
                 }
+            }
+
+            override fun onDownloadStart(
+                url: String?,
+                userAgent: String?,
+                contentDisposition: String?,
+                mimeType: String?,
+                contentLength: Long
+            ) {
+                handleDownloadStart(url, userAgent, contentDisposition, mimeType)
             }
 
             override fun onShowFileChooser(
@@ -265,6 +338,84 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         })
+    }
+
+    private fun handleDownloadStart(
+        url: String?,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        if (!DownloadRequestPolicy.isAllowedUrl(url)) {
+            showToast(R.string.download_rejected)
+            return
+        }
+
+        val safeUrl = requireNotNull(url)
+        val guessedName = URLUtil.guessFileName(safeUrl, contentDisposition, mimeType)
+        val download = PendingDownload(
+            url = safeUrl,
+            fileName = DownloadRequestPolicy.sanitizeFileName(guessedName),
+            userAgent = DownloadRequestPolicy.sanitizeUserAgent(userAgent),
+            mimeType = sanitizeMimeType(mimeType)
+        )
+
+        if (
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownload = download
+            legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+
+        enqueueDownload(download)
+    }
+
+    private fun sanitizeMimeType(value: String?): String? {
+        if (value.isNullOrBlank() || value.length > 127 || '/' !in value) return null
+        val allowedCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/!#\$&^_.+-"
+        return value.takeIf { candidate -> candidate.all { it in allowedCharacters } }
+    }
+
+    private fun enqueueDownload(download: PendingDownload) {
+        if (!DownloadRequestPolicy.isAllowedUrl(download.url)) {
+            showToast(R.string.download_rejected)
+            return
+        }
+
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        if (manager == null) {
+            showToast(R.string.download_unavailable)
+            return
+        }
+
+        try {
+            // Request construction can also fail (for example, when public Downloads
+            // storage is unavailable), so keep it inside the same recoverable boundary.
+            val request = DownloadManager.Request(Uri.parse(download.url)).apply {
+                setTitle(download.fileName)
+                setDescription(getString(R.string.download_description))
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, download.fileName)
+                download.mimeType?.let { setMimeType(it) }
+                download.userAgent?.let { addRequestHeader("User-Agent", it) }
+            }
+
+            val downloadId = manager.enqueue(request)
+            if (downloadId >= 0L) {
+                showToast(R.string.download_started)
+            } else {
+                showToast(R.string.download_unavailable)
+            }
+        } catch (_: SecurityException) {
+            showToast(R.string.download_permission_required)
+        } catch (_: IllegalArgumentException) {
+            showToast(R.string.download_unavailable)
+        } catch (_: IllegalStateException) {
+            showToast(R.string.download_unavailable)
+        }
     }
 
     private fun openFileChooser(
@@ -417,6 +568,23 @@ class MainActivity : ComponentActivity() {
         }
 
         updateNavigationSelection(destination)
+        updateKeepScreenOn()
+    }
+
+    private fun updateKeepScreenOn() {
+        val shouldKeepAwake =
+            currentDestinationForTesting == NativeDestination.CHAT && appPreferences.keepScreenOnEnabled
+        if (shouldKeepAwake) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun performNavigationHaptic(view: View) {
+        if (appPreferences.hapticFeedbackEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        }
     }
 
     private fun updateNavigationSelection(selected: NativeDestination) {
@@ -452,7 +620,7 @@ class MainActivity : ComponentActivity() {
 
         val heading = if (destination == NativeDestination.SETTINGS) "Pengaturan aplikasi" else "Tentang ChatGPT Glass"
         val description = if (destination == NativeDestination.SETTINGS) {
-            "Pengaturan native aplikasi. Tampilan, akun, riwayat, dan preferensi percakapan tetap dikelola oleh situs resmi ChatGPT."
+            "Kontrol aplikasi native. Akun, riwayat, dan preferensi percakapan tetap dikelola oleh situs resmi ChatGPT."
         } else {
             "ChatGPT Glass adalah aplikasi Android independen yang menampilkan situs ChatGPT di dalam WebView dengan navigasi native bergaya Futuristic Glass."
         }
@@ -461,21 +629,47 @@ class MainActivity : ComponentActivity() {
         column.addView(textView(description, 13, false, textMuted(), dp(9)))
 
         if (destination == NativeDestination.SETTINGS) {
-            column.addView(glassCard(
-                "Tampilan",
-                "Obsidian • Cyan • Violet",
-                "Tema gelap dan elemen kaca menjadi gaya visual utama aplikasi."
-            ))
-            column.addView(glassCard(
-                "Sesi dan privasi",
-                "Sesi login dikelola oleh WebView",
-                "Aplikasi tidak menyimpan kata sandi, token, atau salinan cookie akun. Riwayat percakapan tetap berada di ChatGPT."
-            ))
-            column.addView(glassCard(
-                "Percakapan baru",
-                "Saat aplikasi dimulai",
-                "Peluncuran baru membuka halaman awal ChatGPT. Rotasi layar memulihkan halaman yang sedang dibuka."
-            ))
+            column.addView(
+                createSettingsSwitch(
+                    title = getString(R.string.setting_haptics_title),
+                    description = getString(R.string.setting_haptics_description),
+                    checked = appPreferences.hapticFeedbackEnabled
+                ) { enabled ->
+                    appPreferences.hapticFeedbackEnabled = enabled
+                }
+            )
+            column.addView(
+                createSettingsSwitch(
+                    title = getString(R.string.setting_keep_screen_on_title),
+                    description = getString(R.string.setting_keep_screen_on_description),
+                    checked = appPreferences.keepScreenOnEnabled
+                ) { enabled ->
+                    appPreferences.keepScreenOnEnabled = enabled
+                    updateKeepScreenOn()
+                }
+            )
+            column.addView(
+                createSettingsAction(
+                    title = getString(R.string.setting_downloads_title),
+                    description = getString(R.string.setting_downloads_description),
+                    buttonLabel = getString(R.string.setting_downloads_button)
+                ) { openDownloads() }
+            )
+            column.addView(
+                createSettingsAction(
+                    title = getString(R.string.setting_cache_title),
+                    description = getString(R.string.setting_cache_description),
+                    buttonLabel = getString(R.string.setting_cache_button)
+                ) { clearWebCacheOnly() }
+            )
+            column.addView(
+                createSettingsAction(
+                    title = getString(R.string.setting_session_title),
+                    description = getString(R.string.setting_session_description),
+                    buttonLabel = getString(R.string.setting_session_button),
+                    destructive = true
+                ) { confirmClearWebsiteSession() }
+            )
         } else {
             column.addView(glassCard(
                 "Versi aplikasi",
@@ -494,6 +688,114 @@ class MainActivity : ComponentActivity() {
             ))
         }
         return scroll
+    }
+
+    private fun createSettingsSwitch(
+        title: String,
+        description: String,
+        checked: Boolean,
+        onChanged: (Boolean) -> Unit
+    ): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_glass_surface)
+            setPadding(dp(17), dp(15), dp(12), dp(15))
+        }
+        val labelColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        labelColumn.addView(textView(title, 14, true, textPrimary()))
+        labelColumn.addView(textView(description, 12, false, textMuted(), dp(5)))
+        val toggle = Switch(this).apply {
+            isChecked = checked
+            contentDescription = title
+            setOnCheckedChangeListener { _, enabled -> onChanged(enabled) }
+        }
+        card.addView(labelColumn)
+        card.addView(toggle)
+        return card.also {
+            it.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+    }
+
+    private fun createSettingsAction(
+        title: String,
+        description: String,
+        buttonLabel: String,
+        destructive: Boolean = false,
+        action: () -> Unit
+    ): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_glass_surface)
+            setPadding(dp(17), dp(16), dp(17), dp(14))
+        }
+        card.addView(textView(title, 14, true, if (destructive) 0xFFFF8A8A.toInt() else textPrimary()))
+        card.addView(textView(description, 12, false, textMuted(), dp(5)))
+        val button = Button(this).apply {
+            text = buttonLabel
+            isAllCaps = false
+            setOnClickListener { action() }
+        }
+        card.addView(button)
+        return card.also {
+            it.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+    }
+
+    private fun openDownloads() {
+        try {
+            startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (_: ActivityNotFoundException) {
+            showToast(R.string.download_open_unavailable)
+        }
+    }
+
+    private fun clearWebCacheOnly() {
+        // clearCache removes WebView's page/resource cache, not cookies or WebStorage.
+        webViewForTesting.clearCache(true)
+        showToast(R.string.setting_cache_cleared)
+    }
+
+    private fun confirmClearWebsiteSession() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.setting_session_confirm_title)
+            .setMessage(R.string.setting_session_confirm_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.setting_session_confirm_action) { _, _ ->
+                clearWebsiteSession()
+            }
+            .show()
+    }
+
+    private fun clearWebsiteSession() {
+        pendingPermissionRequest?.deny()
+        pendingPermissionRequest = null
+        CookieManager.getInstance().removeAllCookies {
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !::webViewForTesting.isInitialized) return@runOnUiThread
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+                webViewForTesting.clearHistory()
+                webViewForTesting.clearCache(true)
+                webErrorState = WebErrorState.LOADING
+                showDestination(NativeDestination.CHAT)
+                webViewForTesting.loadUrl(ChatEntryPoint.NEW_CHAT_URL)
+                showToast(R.string.setting_session_cleared)
+            }
+        }
+    }
+
+    private fun showToast(messageResource: Int) {
+        Toast.makeText(this, messageResource, Toast.LENGTH_SHORT).show()
     }
 
     private fun glassCard(title: String, value: String, detail: String): View {
@@ -536,7 +838,18 @@ class MainActivity : ComponentActivity() {
     private fun textPrimary(): Int = ContextCompat.getColor(this, R.color.text_primary)
     private fun textMuted(): Int = muted
 
+    private data class PendingDownload(
+        val url: String,
+        val fileName: String,
+        val userAgent: String?,
+        val mimeType: String?
+    )
+
     companion object {
         private const val STATE_DESTINATION = "chatgpt_glass.destination"
+        private const val STATE_DOWNLOAD_URL = "chatgpt_glass.download.url"
+        private const val STATE_DOWNLOAD_FILE_NAME = "chatgpt_glass.download.filename"
+        private const val STATE_DOWNLOAD_USER_AGENT = "chatgpt_glass.download.user_agent"
+        private const val STATE_DOWNLOAD_MIME_TYPE = "chatgpt_glass.download.mime_type"
     }
 }

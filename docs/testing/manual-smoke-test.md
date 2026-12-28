@@ -6,7 +6,8 @@ Use this checklist on a real Android device after the CI build is green. Do not 
 
 - [ ] Install the debug APK and launch from the app icon.
 - [ ] Confirm ChatGPT opens directly without a dashboard or native welcome screen.
-- [ ] Sign in using the available account methods.
+- [ ] Sign in using email and password; confirm the ChatGPT landing page is visible.
+- [ ] Send a test message and confirm a response renders.
 - [ ] Close and relaunch the app; confirm the WebView-managed ChatGPT session remains available.
 - [ ] Tap the launcher icon again while the app is at the top of its task; confirm a new ChatGPT home/new-chat page is opened.
 - [ ] Open Android Recents and return to the existing task; confirm the current page is retained rather than reset.
@@ -36,6 +37,17 @@ Use this checklist on a real Android device after the CI build is green. Do not 
 - [ ] Confirm certificate/TLS errors are canceled and there is no option to proceed through an invalid certificate.
 - [ ] Confirm Safe Browsing remains enabled on Android System WebView versions that support it.
 
+## Native downloads, settings, and session management
+
+- [ ] Download a real file from ChatGPT; confirm Download Manager displays progress and a completion notification.
+- [ ] Open Android Downloads from Settings and open the downloaded file.
+- [ ] Confirm an insecure HTTP or malformed download URL is rejected; verify no Cookie or Authorization header is copied into download requests.
+- [ ] Toggle navigation haptics off and confirm the preference persists after app relaunch.
+- [ ] Toggle keep-screen-on on; confirm it applies only while Chat is selected and is removed on Settings/About and when the app is backgrounded.
+- [ ] Use cache-only cleanup and verify the ChatGPT session remains signed in.
+- [ ] Open the clear-session action; cancel the confirmation and verify the session remains signed in.
+- [ ] Confirm the clear-session action; verify ChatGPT asks for login again and app preferences remain intact.
+
 ## Files and microphone
 
 - [ ] Use ChatGPT's file upload control and select one file from Android's document picker.
@@ -59,3 +71,11 @@ Use this checklist on a real Android device after the CI build is green. Do not 
 | Email / password | Pending | Test with an account authorized by the owner. |
 | Google sign-in | Pending | Embedded user-agent restrictions may require browser handoff. |
 | Apple / other provider | Pending | Verify only when the provider is offered for the account. |
+
+
+## R8 release verification
+
+- [ ] Build `:app:assembleRelease` and confirm the release APK is smaller than the debug APK; record exact byte sizes from the same commit.
+- [ ] Confirm `app/build/outputs/mapping/release/mapping.txt` exists and is archived with that release.
+- [ ] Install and exercise the R8-minified release build: login, send messages, native navigation, downloads, microphone consent, and settings.
+- [ ] Confirm `apksigner verify --verbose --print-certs` succeeds on the signed release APK.

@@ -3,9 +3,15 @@ name: Android CI
 on:
   push:
     branches:
-      - feat/android-webview-shell
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ jobs:
   diagnose-build:
     name: Diagnose Android Gradle build with visible logs
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -28,10 +35,64 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
           test -n "${ANDROID_HOME:-}"
           test -x "${ANDROID_HOME}/platform-tools/adb"
-      - name: Run assembleDebug with unfiltered diagnostics
+      - name: Build debug and optimized release with visible diagnostics
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Test R8 emulator smoke-test helper
+        run: |
+          sh -n .github/scripts/smoke-test-r8-release.sh
+          sh -n .github/tests/smoke-test-r8-release-test.sh
+          sh .github/tests/smoke-test-r8-release-test.sh
+      - name: Verify packaged SDK and compare APK sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt_path"
+          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort | tail -n 1)"
+          test -s "$release_apk"
+          "$aapt_path" dump badging "$release_apk" \
+            | grep -E "^(package:|sdkVersion:|targetSdkVersion:)" \
+            | tee android-packaged-sdk.txt
+          grep -F "targetSdkVersion:'37'" android-packaged-sdk.txt
+          grep -F "sdkVersion:'24'" android-packaged-sdk.txt
+
+          debug_apk="app/build/outputs/apk/debug/app-debug.apk"
+          debug_bytes="$(stat -c '%s' "$debug_apk")"
+          release_bytes="$(stat -c '%s' "$release_apk")"
+          delta_bytes="$((debug_bytes - release_bytes))"
+          reduction_percent="$(awk -v before="$debug_bytes" -v after="$release_bytes" 'BEGIN { if (before == 0) print "0.00"; else printf "%.2f", ((before-after)/before)*100 }')"
+          {
+            echo "debug_apk=$debug_apk"
+            echo "debug_bytes=$debug_bytes"
+            echo "release_apk=$release_apk"
+            echo "release_bytes=$release_bytes"
+            echo "debug_minus_release_bytes=$delta_bytes"
+            echo "release_size_reduction_percent=$reduction_percent"
+          } > apk-size-report.txt
+          cat apk-size-report.txt
+          {
+            echo "## APK size comparison"
+            echo "| Variant | Size (bytes) |"
+            echo "|---|---:|"
+            echo "| Debug | $debug_bytes |"
+            echo "| R8 release | $release_bytes |"
+            echo ""
+            echo "R8 size reduction: $reduction_percent% (positive means release is smaller)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload optimized release candidate, R8 mapping, and size evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chatgpt-glass-r8-release-candidate
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
+            apk-size-report.txt
+            android-packaged-sdk.txt
+          if-no-files-found: error
+          retention-days: 14
 
   android:
     name: Build and verify Android app

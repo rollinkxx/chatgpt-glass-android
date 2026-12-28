@@ -1,0 +1,255 @@
+name: Signed Android Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Semantic version used to build the signed APK (for example v1.0.0)"
+        required: true
+        type: string
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  signed-release:
+    name: Build, verify, and publish signed APK
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.ref_type == 'tag' ||
+      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, '[release]'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Select release version
+        id: release_version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          INPUT_VERSION_TAG: ${{ inputs.version_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            selected_tag="$INPUT_VERSION_TAG"
+          elif [[ "$REF_TYPE" == "tag" ]]; then
+            selected_tag="$REF_NAME"
+          elif [[ "$HEAD_COMMIT_MESSAGE" =~ \[release\][[:space:]]+(v[0-9]+\.[0-9]+\.[0-9]+) ]]; then
+            selected_tag="${BASH_REMATCH[1]}"
+          else
+            echo "::error::A main-branch release commit must start with '[release] vMAJOR.MINOR.PATCH'."
+            exit 1
+          fi
+          echo "Selected release tag: $selected_tag"
+          echo "tag=$selected_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Validate signing secrets and decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          required_secrets=(
+            ANDROID_KEYSTORE_BASE64
+            ANDROID_KEYSTORE_PASSWORD
+            ANDROID_KEY_ALIAS
+            ANDROID_KEY_PASSWORD
+          )
+          for secret_name in "${required_secrets[@]}"; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "::error::Required Actions Secret is missing: ${secret_name}"
+              exit 1
+            fi
+          done
+
+          umask 077
+          keystore_path="${RUNNER_TEMP}/chatgpt-glass-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          test -s "$keystore_path"
+          chmod 600 "$keystore_path"
+          echo "ANDROID_KEYSTORE_FILE=$keystore_path" >> "$GITHUB_ENV"
+
+      - name: Require tag to point to a commit already merged into main
+        if: ${{ github.event_name == 'push' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || {
+            echo "::error::A public release tag must point to a commit already merged into main."
+            exit 1
+          }
+
+      - name: Derive monotonic Android version from release tag
+        env:
+          RELEASE_TAG: ${{ steps.release_version.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          tag = os.environ["RELEASE_TAG"]
+          match = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag)
+          if not match:
+              print("::error::Release tag must use strict semantic version vMAJOR.MINOR.PATCH.")
+              sys.exit(1)
+
+          major, minor, patch = map(int, match.groups())
+          if minor > 999 or patch > 999:
+              print("::error::MINOR and PATCH components must each be <= 999.")
+              sys.exit(1)
+
+          version_code = 1_000_000 + major * 1_000_000 + minor * 1_000 + patch
+          if version_code < 1 or version_code > 2_147_483_647:
+              print("::error::The derived Android versionCode is outside the supported positive 32-bit range.")
+              sys.exit(1)
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"ANDROID_VERSION_CODE={version_code}\n")
+              env_file.write(f"ANDROID_VERSION_NAME={major}.{minor}.{patch}\n")
+          print(f"Configured Android version {major}.{minor}.{patch} (versionCode {version_code}).")
+          PY
+
+      - name: Build R8-optimized signed release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Remove temporary production keystore after signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_FILE:-}" ]]; then
+            rm -f -- "$ANDROID_KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_FILE=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Verify APK signature and prepare release evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_path="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk_path"
+          apksigner_path="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner_path"
+          verification_output="$("$apksigner_path" verify --verbose --print-certs "$apk_path" 2>&1)"
+          printf '%s\n' "$verification_output" | tee release-signature-verification.txt
+          expected_certificate_sha256="f70398307eb1f11d3a74b9da05381c708fa0328429d377696ac8045b8e2a86e6"
+          actual_certificate_sha256="$(printf '%s\n' "$verification_output" \
+            | grep -i "certificate SHA-256 digest" \
+            | head -n 1 \
+            | sed 's/.*digest: *//' \
+            | tr -d ':[:space:]' \
+            | tr '[:upper:]' '[:lower:]')"
+          if [[ "$actual_certificate_sha256" != "$expected_certificate_sha256" ]]; then
+            echo "::error::The APK was signed with a certificate different from the pre-created ChatGPT Glass release identity."
+            exit 1
+          fi
+          test -s "app/build/outputs/mapping/release/mapping.txt"
+
+          aapt_path="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt_path"
+          "$aapt_path" dump badging "$apk_path" \
+            | grep -E "^(package:|sdkVersion:|targetSdkVersion:)" \
+            | tee release-packaged-sdk.txt
+          grep -F "sdkVersion:'24'" release-packaged-sdk.txt
+          grep -F "targetSdkVersion:'37'" release-packaged-sdk.txt
+
+          sha256sum "$apk_path" "app/build/outputs/mapping/release/mapping.txt" > release-sha256.txt
+
+      - name: Enable KVM when available and allow official TCG fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available to the runner; emulator will use hardware acceleration."
+            ls -l /dev/kvm
+          else
+            echo "::warning::KVM is not accessible on this runner; allowing the emulator's documented TCG software fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Smoke test production-signed R8 APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio
+          disable-linux-hw-accel: auto
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          working-directory: ${{ github.workspace }}
+          script: |
+            sh .github/scripts/smoke-test-r8-release.sh
+
+      - name: Upload signed APK validation artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chatgpt-glass-${{ steps.release_version.outputs.tag }}-signed-apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            release-signature-verification.txt
+            release-sha256.txt
+            release-packaged-sdk.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Archive matching R8 mapping for diagnostics
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chatgpt-glass-${{ steps.release_version.outputs.tag }}-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        env:
+          RELEASE_TAG: ${{ steps.release_version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            app/build/outputs/apk/release/app-release.apk \
+            release-signature-verification.txt \
+            release-sha256.txt \
+            release-packaged-sdk.txt \
+            --title "ChatGPT Glass $RELEASE_TAG" \
+            --generate-notes \
+            --target "$GITHUB_SHA"
