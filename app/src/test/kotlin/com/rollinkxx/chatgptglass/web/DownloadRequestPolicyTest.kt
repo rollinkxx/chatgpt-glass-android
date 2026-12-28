@@ -38,7 +38,7 @@ class DownloadRequestPolicyTest {
     @Test
     fun sanitizesFilenameAndPreventsPathTraversal() {
         assertEquals("invoice.pdf", DownloadRequestPolicy.sanitizeFileName("../../invoice.pdf"))
-        assertEquals("quarterly_report.csv", DownloadRequestPolicy.sanitizeFileName("quarterly report.csv").replace(" ", "_"))
+        assertEquals("quarterly_report.csv", DownloadRequestPolicy.sanitizeFileName("quarterly report.csv"))
         assertEquals("download", DownloadRequestPolicy.sanitizeFileName("../.."))
         assertFalse(DownloadRequestPolicy.sanitizeFileName("folder\\..\\file.txt").contains('/'))
         assertFalse(DownloadRequestPolicy.sanitizeFileName("folder\\..\\file.txt").contains('\\'))
