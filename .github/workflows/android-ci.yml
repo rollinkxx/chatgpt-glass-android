@@ -20,7 +20,7 @@ jobs:
   diagnose-build:
     name: Diagnose Android Gradle build with visible logs
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -39,6 +39,25 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Enable KVM when available and allow official TCG fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available to the runner; emulator will use hardware acceleration."
+            ls -l /dev/kvm
+          else
+            echo "::warning::KVM is not accessible on this runner; allowing the emulator's documented TCG software fallback."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
       - name: Smoke test minified release APK on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -46,6 +65,8 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio
+          disable-linux-hw-accel: auto
+          emulator-boot-timeout: 1200
           disable-animations: true
           script: |
             set -euo pipefail
