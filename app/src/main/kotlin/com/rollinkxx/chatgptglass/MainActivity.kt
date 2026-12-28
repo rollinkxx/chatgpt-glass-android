@@ -391,16 +391,18 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val request = DownloadManager.Request(Uri.parse(download.url)).apply {
-            setTitle(download.fileName)
-            setDescription(getString(R.string.download_description))
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, download.fileName)
-            download.mimeType?.let { setMimeType(it) }
-            download.userAgent?.let { addRequestHeader("User-Agent", it) }
-        }
-
         try {
+            // Request construction can also fail (for example, when public Downloads
+            // storage is unavailable), so keep it inside the same recoverable boundary.
+            val request = DownloadManager.Request(Uri.parse(download.url)).apply {
+                setTitle(download.fileName)
+                setDescription(getString(R.string.download_description))
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, download.fileName)
+                download.mimeType?.let { setMimeType(it) }
+                download.userAgent?.let { addRequestHeader("User-Agent", it) }
+            }
+
             val downloadId = manager.enqueue(request)
             if (downloadId >= 0L) {
                 showToast(R.string.download_started)
