@@ -102,9 +102,9 @@ jobs:
           apksigner_path="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$apksigner_path"
           verification_output="$("$apksigner_path" verify --verbose --print-certs "$apk_path" 2>&1)"
-          printf '%s\\n' "$verification_output" | tee release-signature-verification.txt
+          printf '%s\n' "$verification_output" | tee release-signature-verification.txt
           expected_certificate_sha256="f70398307eb1f11d3a74b9da05381c708fa0328429d377696ac8045b8e2a86e6"
-          actual_certificate_sha256="$(printf '%s\\n' "$verification_output" \
+          actual_certificate_sha256="$(printf '%s\n' "$verification_output" \
             | grep -i "certificate SHA-256 digest" \
             | head -n 1 \
             | sed 's/.*digest: *//' \
@@ -117,6 +117,14 @@ jobs:
           test -s "app/build/outputs/mapping/release/mapping.txt"
           sha256sum "$apk_path" "app/build/outputs/mapping/release/mapping.txt" > release-sha256.txt
 
+      - name: Archive matching R8 mapping for diagnostics
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chatgpt-glass-${{ github.ref_name }}-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Publish GitHub Release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -124,7 +132,6 @@ jobs:
         run: |
           gh release create "$RELEASE_TAG" \
             app/build/outputs/apk/release/app-release.apk \
-            app/build/outputs/mapping/release/mapping.txt \
             release-signature-verification.txt \
             release-sha256.txt \
             --title "ChatGPT Glass $RELEASE_TAG" \
