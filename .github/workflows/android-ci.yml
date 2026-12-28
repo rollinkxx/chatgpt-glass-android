@@ -64,8 +64,8 @@ jobs:
             sleep 8
             adb shell pidof com.rollinkxx.chatgptglass
             activity_state="$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)"
-            printf '%s\\n' "$activity_state"
-            printf '%s\\n' "$activity_state" | grep -F ".MainActivity"
+            echo "$activity_state"
+            echo "$activity_state" | grep -F ".MainActivity"
             if adb logcat -d -t 3000 | grep -E "FATAL EXCEPTION|Process: com\\.rollinkxx\\.chatgptglass"; then
               echo "::error::The minified release app logged a fatal exception."
               exit 1
