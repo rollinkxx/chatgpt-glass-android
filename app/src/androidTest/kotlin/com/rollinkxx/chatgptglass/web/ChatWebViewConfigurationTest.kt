@@ -24,7 +24,7 @@ class ChatWebViewConfigurationTest {
                 assertFalse(settings.allowFileAccessFromFileURLs)
                 assertFalse(settings.allowUniversalAccessFromFileURLs)
                 assertFalse(settings.javaScriptCanOpenWindowsAutomatically)
-                assertFalse(settings.supportMultipleWindows)
+                assertFalse(settings.supportMultipleWindows())
                 assertEquals(
                     android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW,
                     settings.mixedContentMode
