@@ -18,7 +18,10 @@ case "$*" in
         printf 'mResumedActivity: ActivityRecord{123 u0 com.rollinkxx.chatgptglass/.MainActivity t1}\n'
         ;;
     "logcat -d -t 3000")
-        exit 1
+        if [ "${ADB_EMIT_CRASH:-no}" = yes ]; then
+            printf 'FATAL EXCEPTION: test\\nProcess: com.rollinkxx.chatgptglass\\n'
+        fi
+        exit 0
         ;;
 esac
 exit 0
@@ -57,5 +60,19 @@ if (
     exit 1
 fi
 grep -F 'No release APK found' "$temp_root/missing-apk.log" >/dev/null
+
+mkdir -p "$temp_root/crash-workspace/app/build/outputs/apk/release"
+printf 'test-apk' > "$temp_root/crash-workspace/app/build/outputs/apk/release/app-release-unsigned.apk"
+if (
+    cd "$temp_root/crash-workspace"
+    PATH="$temp_root/bin:$PATH" \
+        ADB_CALLS="$temp_root/adb-calls" \
+        ADB_EMIT_CRASH=yes \
+        sh "$repo_root/.github/scripts/smoke-test-r8-release.sh" >"$temp_root/crash.log" 2>&1
+); then
+    echo 'Expected the smoke test to reject a fatal application exception.' >&2
+    exit 1
+fi
+grep -F 'FATAL EXCEPTION: test' "$temp_root/crash.log" >/dev/null
 
 printf 'Smoke-test helper behavior verified.\n'
