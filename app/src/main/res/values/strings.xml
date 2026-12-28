@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ChatGPT Glass</string>
+    <string name="app_logo_description">ChatGPT Glass</string>
+    <string name="top_subtitle">FUTURISTIC GLASS EXPERIENCE</string>
+    <string name="refresh_chat">Muat ulang ChatGPT</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_settings">Pengaturan</string>
+    <string name="nav_about">Tentang</string>
+    <string name="network_error_title">ChatGPT tidak dapat dimuat</string>
+    <string name="network_error_message">Periksa koneksi internet Anda, lalu coba muat ulang halaman.</string>
+    <string name="ssl_error_title">Koneksi aman tidak dapat diverifikasi</string>
+    <string name="ssl_error_message">Android memblokir halaman karena sertifikat TLS tidak dapat dipercaya. Tidak ada opsi untuk melewati pemeriksaan ini.</string>
+    <string name="external_link_unavailable">Tidak ada aplikasi untuk membuka tautan ini.</string>
+    <string name="retry">Coba lagi</string>
+</resources>
