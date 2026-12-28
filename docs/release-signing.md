@@ -13,10 +13,11 @@ Create these under **Settings → Secrets and variables → Actions → Reposito
 | `ANDROID_KEY_ALIAS` | `chatgptglassrelease` |
 | `ANDROID_KEY_PASSWORD` | Private-key password |
 
-The release workflow never runs from pull-request events. It supports two paths:
+The release workflow never runs from pull-request events. It supports three paths:
 
-- A `v*` tag push builds, verifies, and publishes a public GitHub Release.
-- A manual run from **Actions → Signed Android Release → Run workflow** validates signing without publishing by default. Choose the latest feature branch and enter a strict semantic version such as `v1.0.0`. Manual runs are validation-only and never publish a public release. The resulting signed APK is retained as a repository Actions artifact for 14 days, alongside its signature verification output and SHA-256 checksums. Repository artifact access follows GitHub's access controls; this does not make the APK a secret or replace secure keystore handling.
+- A `v*` tag push builds, verifies, and publishes a public GitHub Release. The tag must point to a commit already merged into `main`.
+- A deliberate merge to `main` whose commit title starts with `[release] vMAJOR.MINOR.PATCH` also builds, verifies, creates that tag at the merged commit, and publishes the public GitHub Release. The marker is required; ordinary merges to `main` do not publish.
+- A manual run from **Actions → Signed Android Release → Run workflow** validates signing without publishing by default. Choose the `main` branch and enter a strict semantic version such as `v1.0.0`. Manual runs are validation-only and never publish a public release. The resulting signed APK is retained as a repository Actions artifact for 14 days, alongside its signature verification output and SHA-256 checksums. Repository artifact access follows GitHub's access controls; this does not make the APK a secret or replace secure keystore handling.
 
 Both paths validate that every secret is present, decode the keystore under `$RUNNER_TEMP` with restrictive file permissions, build the optimized release APK, verify its certificate using Android `apksigner`, and archive the matching R8 mapping file as a separate diagnostic artifact. The workflow also compares the APK certificate fingerprint with the previously generated release certificate so an accidentally replaced keystore fails closed.
 
@@ -40,7 +41,7 @@ base64 chatgpt-glass-release.p12 | tr -d '\\n'
 
 ## Publish
 
-After all four secrets exist, tag a verified commit with a semantic version such as `v1.0.1` and push the tag. The workflow creates a release only after signature verification succeeds.
+After all four secrets exist, either push a semantic-version tag (for example `v1.0.1`) that points to a verified commit already merged into `main`, or use the explicit `[release] v1.0.1` commit-title marker when merging the release PR. The workflow creates the GitHub Release only after signature, certificate fingerprint, R8 mapping, and packaged SDK metadata verification succeed.
 
 Keep the original keystore and passwords in at least two secure offline backups. If the signing key is lost, future updates may no longer be installable over the existing app. Do not rotate it casually.
 
