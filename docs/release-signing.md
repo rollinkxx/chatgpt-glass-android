@@ -16,7 +16,7 @@ Create these under **Settings → Secrets and variables → Actions → Reposito
 The release workflow never runs from pull-request events. It supports two paths:
 
 - A `v*` tag push builds, verifies, and publishes a public GitHub Release.
-- A manual run from **Actions → Signed Android Release → Run workflow** validates signing without publishing by default. Choose the latest feature branch, enter a strict semantic version such as `v1.0.0`, and leave `Publish a public GitHub Release` unchecked. The resulting signed APK is retained as a private-to-the-repository Actions artifact for 14 days, alongside its signature verification output and SHA-256 checksums.
+- A manual run from **Actions → Signed Android Release → Run workflow** validates signing without publishing by default. Choose the latest feature branch and enter a strict semantic version such as `v1.0.0`. Manual runs are validation-only and never publish a public release. The resulting signed APK is retained as a private-to-the-repository Actions artifact for 14 days, alongside its signature verification output and SHA-256 checksums.
 
 Both paths validate that every secret is present, decode the keystore under `$RUNNER_TEMP` with restrictive file permissions, build the optimized release APK, verify its certificate using Android `apksigner`, and archive the matching R8 mapping file as a separate diagnostic artifact. The workflow also compares the APK certificate fingerprint with the previously generated release certificate so an accidentally replaced keystore fails closed.
 
